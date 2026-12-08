@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <index version="1" name="OthonMix Audio Suite" commit="main">
   <category name="OthonMix Suite">
-    <reapack name="7-Band Parametric EQ [OthonMix].jsfx" type="effect" desc="7-Band Parametric EQ [OthonMix]">
+    <reapack name="7-Band EQ [OthonMix].jsfx" type="effect" desc="7-Band EQ [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
         <source main="main">https://githubusercontent.com</source>
       </version>
