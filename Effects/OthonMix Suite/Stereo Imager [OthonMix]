@@ -193,7 +193,7 @@ function render_s1_scope_and_meters() local(gx, gy, gw, gh, cx, cy, rad, ang_l, 
   gfx_setfont(1, "Segoe UI", 14, 'b');
   gfx_set(0.95, 0.96, 0.98, 1);
   gfx_x = 18; gfx_y = 13;
-  gfx_drawstr("S1 STEREO IMAGER");
+  gfx_drawstr("STEREO IMAGER");
 
   gfx_setfont(1, "Segoe UI", 11, 0);
   gfx_set(0.52, 0.56, 0.64, 1);
