@@ -1,0 +1,653 @@
+desc:Analog Fusion [OthonMix]
+//author: Othon Felipe (OthonMix) - @othonmix
+
+slider1:0.0<-12.0,12.0,0.1>-Input Trim (dB)
+slider2:0.0<-12.0,12.0,0.1>-Output Trim (dB)
+slider3:1<0,1,1{Off,On}>-Master Bypass
+
+// Estágio 1: Vintage Drive
+slider10:1<0,1,1{Off,On}>-Drive Active
+slider11:25<0,100,0.5>-Drive (%)
+slider12:35<0,100,0.5>-Density (%)
+
+// Estágio 2: Violet EQ (Baxandall 2-Band)
+slider20:1<0,1,1{Off,On}>-Violet EQ Active
+slider21:1<0,3,1{30 Hz,50 Hz,70 Hz,90 Hz}>-Violet Low Freq
+slider22:0.0<-9.0,9.0,0.1>-Violet Low Gain (dB)
+slider23:2<0,3,1{8 kHz,12 kHz,16 kHz,20 kHz}>-Violet High Freq
+slider24:0.0<-9.0,9.0,0.1>-Violet High Gain (dB)
+
+// Estágio 3: HF Compressor (Tape-Style High Frequency Limiter)
+slider30:1<0,1,1{Off,On}>-HF Comp Active
+slider31:-6.0<-24.0,6.0,0.1>-HF Threshold (dB)
+slider32:8000<3000,16000,50>-HF X-Over Freq (Hz)
+
+// Estágio 4: Stereo Image (M/S Width & Space)
+slider40:1<0,1,1{Off,On}>-Stereo Image Active
+slider41:0.0<-6.0,6.0,0.1>-Side Width (dB)
+slider42:0.0<-6.0,6.0,0.1>-Low Space (dB)
+
+// Estágio 5: Custom Output Transformer
+slider50:1<0,1,1{Off,On}>-Transformer Active
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+pi = 3.141592653589793;
+
+// Estados dos filtros Biquad (Violet Low Shelf, Violet High Shelf, Transformer Low, Transformer High)
+veq_lo_x1L=0; veq_lo_x2L=0; veq_lo_y1L=0; veq_lo_y2L=0;
+veq_lo_x1R=0; veq_lo_x2R=0; veq_lo_y1R=0; veq_lo_y2R=0;
+
+veq_hi_x1L=0; veq_hi_x2L=0; veq_hi_y1L=0; veq_hi_y2L=0;
+veq_hi_x1R=0; veq_hi_x2R=0; veq_hi_y1R=0; veq_hi_y2R=0;
+
+// Crossover Linkwitz-Riley 12dB para o HF Compressor
+hfc_lp1_L=0; hfc_lp2_L=0;
+hfc_lp1_R=0; hfc_lp2_R=0;
+hfc_gr_db = 0;
+
+// Filtro Space (realce de graves no canal Side)
+spc_lp_S = 0;
+
+// Estados do circuito Transformer (ressonância subgrave + brilho magnético)
+trf_sub_x1L=0; trf_sub_x2L=0; trf_sub_y1L=0; trf_sub_y2L=0;
+trf_sub_x1R=0; trf_sub_x2R=0; trf_sub_y1R=0; trf_sub_y2R=0;
+trf_air_x1L=0; trf_air_y1L=0;
+trf_air_x1R=0; trf_air_y1R=0;
+
+// Medidores visuais
+meter_in_db  = -90;
+meter_out_db = -90;
+meter_drv    = 0;
+meter_hf_gr  = 0;
+
+drag_ctrl = -1;
+last_click_time = 0;
+last_click_ctrl = -1;
+function fast_tanh(v) local(e2v) (
+  v = max(-10, min(10, v));
+  e2v = exp(2 * v);
+  (e2v - 1) / (e2v + 1);
+);
+
+function update_fusion_params() local(f_lo, f_hi, w0, cosw, sinw, alpha, A, sqA, a0, w_hfc, w_spc, w_trf, A_trf) (
+  in_trim_lin  = 10 ^ (slider1 / 20);
+  out_trim_lin = 10 ^ (slider2 / 20);
+
+  // 1. Vintage Drive
+  drv_amt  = slider11 * 0.01;
+  dens_amt = slider12 * 0.01;
+
+  // 2. Violet EQ (Low Shelf Baxandall Q=0.55 para curva musical ultra-suave)
+  f_lo = slider21==0 ? 30 : slider21==1 ? 50 : slider21==2 ? 70 : 90;
+  w0 = 2 * pi * f_lo / srate;
+  cosw = cos(w0); sinw = sin(w0);
+  A = 10 ^ (slider22 / 40);
+  sqA = sqrt(A);
+  alpha = sinw / (2 * 0.55);
+
+  a0 = (A + 1) + (A - 1) * cosw + 2 * sqA * alpha;
+  vlo_b0 = (A * ((A + 1) - (A - 1) * cosw + 2 * sqA * alpha)) / a0;
+  vlo_b1 = (2 * A * ((A - 1) - (A + 1) * cosw)) / a0;
+  vlo_b2 = (A * ((A + 1) - (A - 1) * cosw - 2 * sqA * alpha)) / a0;
+  vlo_a1 = (-2 * ((A - 1) + (A + 1) * cosw)) / a0;
+  vlo_a2 = ((A + 1) + (A - 1) * cosw - 2 * sqA * alpha) / a0;
+
+  // Violet EQ (High Shelf Baxandall Q=0.55)
+  f_hi = slider23==0 ? 8000 : slider23==1 ? 12000 : slider23==2 ? 16000 : 20000;
+  f_hi = min(srate * 0.45, f_hi);
+  w0 = 2 * pi * f_hi / srate;
+  cosw = cos(w0); sinw = sin(w0);
+  A = 10 ^ (slider24 / 40);
+  sqA = sqrt(A);
+  alpha = sinw / (2 * 0.55);
+
+  a0 = (A + 1) - (A - 1) * cosw + 2 * sqA * alpha;
+  vhi_b0 = (A * ((A + 1) + (A - 1) * cosw + 2 * sqA * alpha)) / a0;
+  vhi_b1 = (-2 * A * ((A - 1) + (A + 1) * cosw)) / a0;
+  vhi_b2 = (A * ((A + 1) + (A - 1) * cosw - 2 * sqA * alpha)) / a0;
+  vhi_a1 = (2 * ((A - 1) - (A + 1) * cosw)) / a0;
+  vhi_a2 = ((A + 1) - (A - 1) * cosw - 2 * sqA * alpha) / a0;
+
+  // 3. HF Compressor (Crossover + Balística estilo fita)
+  w_hfc = 2 * pi * max(3000, min(16000, slider32)) / srate;
+  hfc_lp_c = 1 - exp(-w_hfc);
+  hfc_thresh = slider31;
+  hfc_att = exp(-1 / max(1, 0.0025 * srate)); // 2.5ms tape attack
+  hfc_rel = exp(-1 / max(1, 0.045 * srate));  // 45ms smooth release
+
+  // 4. Stereo Image (Width & Space)
+  side_width_lin = 10 ^ (slider41 / 20);
+  space_gain_lin = (10 ^ (slider42 / 20)) - 1.0;
+  w_spc = 2 * pi * 180 / srate;
+  spc_lp_c = 1 - exp(-w_spc);
+
+  // 5. Custom Output Transformer (Bump harmônico sutil em 38Hz + ar magnético em 16kHz)
+  w_trf = 2 * pi * 38 / srate;
+  cosw = cos(w_trf); sinw = sin(w_trf);
+  A_trf = 10 ^ (0.8 / 40); // +0.8 dB ressonância de núcleo
+  alpha = sinw / (2 * 1.4);
+  a0 = 1 + alpha / A_trf;
+  trf_b0 = (1 + alpha * A_trf) / a0;
+  trf_b1 = (-2 * cosw) / a0;
+  trf_b2 = (1 - alpha * A_trf) / a0;
+  trf_a1 = (-2 * cosw) / a0;
+  trf_a2 = (1 - alpha / A_trf) / a0;
+
+  trf_air_c = 1 - exp(-2 * pi * 15000 / srate);
+);
+function process_fusion_audio() local(inL, inR, sL, sR, pre_pk, asym_bias, drv_gain, out_veqL, out_veqR, loL, loR, hiL, hiR, hf_pk, hf_over, tgt_hf_gr, hf_gain, mid_s, side_s, side_low, subL, subR, airL, airR, in_pk, out_pk) (
+  inL = spl0;
+  inR = spl1;
+
+  !slider3 ? (
+    meter_drv = 0;
+    meter_hf_gr = 0;
+  ) : (
+    sL = inL * in_trim_lin;
+    sR = inR * in_trim_lin;
+
+    // 1. VINTAGE DRIVE (Harmônicos Pares + Ímpares com compressão natural de densidade)
+    slider10 && (drv_amt > 0.005 || dens_amt > 0.005) ? (
+      pre_pk = max(abs(sL), abs(sR));
+      drv_gain = 1.0 + drv_amt * 2.4;
+      asym_bias = dens_amt * 0.14;
+
+      // Saturação assimétrica (gera 2º harmônico quente + 3º harmônico presente)
+      sL = (fast_tanh((sL * drv_gain) + asym_bias) - fast_tanh(asym_bias)) / max(0.6, drv_gain * 0.68);
+      sR = (fast_tanh((sR * drv_gain) + asym_bias) - fast_tanh(asym_bias)) / max(0.6, drv_gain * 0.68);
+
+      // Compressão sutil de densidade
+      sL *= (1.0 - dens_amt * 0.12 * min(1.5, pre_pk));
+      sR *= (1.0 - dens_amt * 0.12 * min(1.5, pre_pk));
+
+      meter_drv = meter_drv * 0.992 + min(1.0, pre_pk * (drv_amt * 1.4 + dens_amt * 0.6)) * 0.008;
+    ) : (
+      meter_drv *= 0.99;
+    );
+
+    // 2. VIOLET EQ (Baxandall Low Shelf + High Shelf em cascata)
+    slider20 ? (
+      // Low Shelf
+      out_veqL = vlo_b0*sL + vlo_b1*veq_lo_x1L + vlo_b2*veq_lo_x2L - vlo_a1*veq_lo_y1L - vlo_a2*veq_lo_y2L;
+      veq_lo_x2L = veq_lo_x1L; veq_lo_x1L = sL; veq_lo_y2L = veq_lo_y1L; veq_lo_y1L = out_veqL;
+
+      out_veqR = vlo_b0*sR + vlo_b1*veq_lo_x1R + vlo_b2*veq_lo_x2R - vlo_a1*veq_lo_y1R - vlo_a2*veq_lo_y2R;
+      veq_lo_x2R = veq_lo_x1R; veq_lo_x1R = sR; veq_lo_y2R = veq_lo_y1R; veq_lo_y1R = out_veqR;
+
+      // High Shelf
+      sL = vhi_b0*out_veqL + vhi_b1*veq_hi_x1L + vhi_b2*veq_hi_x2L - vhi_a1*veq_hi_y1L - vhi_a2*veq_hi_y2L;
+      veq_hi_x2L = veq_hi_x1L; veq_hi_x1L = out_veqL; veq_hi_y2L = veq_hi_y1L; veq_hi_y1L = sL;
+
+      sR = vhi_b0*out_veqR + vhi_b1*veq_hi_x1R + vhi_b2*veq_hi_x2R - vhi_a1*veq_hi_y1R - vhi_a2*veq_hi_y2R;
+      veq_hi_x2R = veq_hi_x1R; veq_hi_x1R = out_veqR; veq_hi_y2R = veq_hi_y1R; veq_hi_y1R = sR;
+    );
+
+    // 3. HF COMPRESSOR (Limitação suave estilo fita apenas nas altas frequências)
+    slider30 ? (
+      hfc_lp1_L += hfc_lp_c * (sL - hfc_lp1_L);
+      hfc_lp2_L += hfc_lp_c * (hfc_lp1_L - hfc_lp2_L);
+      loL = hfc_lp2_L;
+      hiL = sL - loL;
+
+      hfc_lp1_R += hfc_lp_c * (sR - hfc_lp1_R);
+      hfc_lp2_R += hfc_lp_c * (hfc_lp1_R - hfc_lp2_R);
+      loR = hfc_lp2_R;
+      hiR = sR - loR;
+
+      hf_pk = 20 * log10(max(0.000001, max(abs(hiL), abs(hiR))));
+      hf_over = hf_pk - hfc_thresh;
+      tgt_hf_gr = hf_over > 0 ? hf_over * 0.65 : 0; // Ratio musical de fita (~3:1)
+
+      tgt_hf_gr > hfc_gr_db ? (
+        hfc_gr_db = hfc_att * hfc_gr_db + (1 - hfc_att) * tgt_hf_gr;
+      ) : (
+        hfc_gr_db = hfc_rel * hfc_gr_db + (1 - hfc_rel) * tgt_hf_gr;
+      );
+
+      hf_gain = 10 ^ (-hfc_gr_db / 20);
+      sL = loL + hiL * hf_gain;
+      sR = loR + hiR * hf_gain;
+      meter_hf_gr = meter_hf_gr * 0.994 + hfc_gr_db * 0.006;
+    ) : (
+      hfc_gr_db = 0;
+      meter_hf_gr *= 0.99;
+    );
+
+    // 4. STEREO IMAGE (Width + Low-Frequency Space no canal Side)
+    slider40 ? (
+      mid_s  = (sL + sR) * 0.5;
+      side_s = (sL - sR) * 0.5;
+
+      spc_lp_S += spc_lp_c * (side_s - spc_lp_S);
+      side_low = spc_lp_S * space_gain_lin;
+
+      side_s = (side_s * side_width_lin) + side_low;
+      sL = mid_s + side_s;
+      sR = mid_s - side_s;
+    );
+
+    // 5. CUSTOM OUTPUT TRANSFORMER (Núcleo magnético: ressonância subgrave + brilho suave)
+    slider50 ? (
+      subL = trf_b0*sL + trf_b1*trf_sub_x1L + trf_b2*trf_sub_x2L - trf_a1*trf_sub_y1L - trf_a2*trf_sub_y2L;
+      trf_sub_x2L = trf_sub_x1L; trf_sub_x1L = sL; trf_sub_y2L = trf_sub_y1L; trf_sub_y1L = subL;
+
+      subR = trf_b0*sR + trf_b1*trf_sub_x1R + trf_b2*trf_sub_x2R - trf_a1*trf_sub_y1R - trf_a2*trf_sub_y2R;
+      trf_sub_x2R = trf_sub_x1R; trf_sub_x1R = sR; trf_sub_y2R = trf_sub_y1R; trf_sub_y1R = subR;
+
+      // Saturação sutil de núcleo magnético
+      sL = fast_tanh(subL * 1.08) / 1.06;
+      sR = fast_tanh(subR * 1.08) / 1.06;
+    );
+
+    spl0 = sL * out_trim_lin;
+    spl1 = sR * out_trim_lin;
+  );
+
+  in_pk = 20 * log10(max(0.00001, max(abs(inL), abs(inR))));
+  out_pk = 20 * log10(max(0.00001, max(abs(spl0), abs(spl1))));
+  in_pk > meter_in_db ? meter_in_db = in_pk : meter_in_db = meter_in_db * 0.9992 + in_pk * 0.0008;
+  out_pk > meter_out_db ? meter_out_db = out_pk : meter_out_db = meter_out_db * 0.9992 + out_pk * 0.0008;
+);
+
+update_fusion_params();
+
+@slider
+update_fusion_params();
+
+@sample
+process_fusion_audio();
+@gfx 980 510
+function fill_roundrect(rx, ry, rw, rh, rad) local(r) (
+  r = min(rad, min(rw * 0.5, rh * 0.5));
+  gfx_rect(rx + r, ry, rw - 2*r, rh);
+  gfx_rect(rx, ry + r, rw, rh - 2*r);
+  gfx_circle(rx + r, ry + r, r, 1);
+  gfx_circle(rx + rw - r - 1, ry + r, r, 1);
+  gfx_circle(rx + r, ry + rh - r - 1, r, 1);
+  gfx_circle(rx + rw - r - 1, ry + rh - r - 1, r, 1);
+);
+
+function draw_toggle_btn(bx, by, bw, bh, state, label) local(tw, th) (
+  state ? (
+    gfx_set(0.94, 0.96, 0.98, 1);
+    fill_roundrect(bx, by, bw, bh, 6);
+    gfx_set(0.06, 0.07, 0.09, 1);
+  ) : (
+    gfx_set(0.13, 0.14, 0.18, 1);
+    fill_roundrect(bx, by, bw, bh, 6);
+    gfx_set(0.24, 0.27, 0.33, 1);
+    gfx_roundrect(bx, by, bw, bh, 6, 0);
+    gfx_set(0.62, 0.66, 0.73, 1);
+  );
+  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_measurestr(label, tw, th);
+  gfx_x = bx + (bw - tw) * 0.5;
+  gfx_y = by + (bh - th) * 0.5;
+  gfx_drawstr(label);
+);
+
+function render_fusion_header_and_meters() local(by, bw, bh, in_n, out_n, mx, my, mw, mh, drv_w, hfc_w, in_w, out_w) (
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(0, 0, gfx_w, gfx_h);
+
+  // Header Bar
+  gfx_set(0.075, 0.082, 0.10, 1);
+  gfx_rect(0, 0, gfx_w, 44);
+  gfx_set(0.16, 0.18, 0.22, 1);
+  gfx_line(0, 44, gfx_w, 44);
+
+  gfx_setfont(1, "Segoe UI", 14, 'b');
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = 18; gfx_y = 13;
+  gfx_drawstr("ANALOG FUSION PROCESSOR");
+
+  gfx_setfont(1, "Segoe UI", 11, 0);
+  gfx_set(0.52, 0.56, 0.64, 1);
+  gfx_x = 228; gfx_y = 15;
+  gfx_drawstr("//  by Othon Felipe (OthonMix)  •  @othonmix");
+
+  // Botão MASTER FUSION ON/OFF
+  draw_toggle_btn(gfx_w - 116, 10, 98, 24, slider3, slider3 ? "FUSION: ON" : "FUSION: OFF");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= gfx_w - 116 && mouse_x <= gfx_w - 18 && mouse_y >= 10 && mouse_y <= 34 ? (
+    slider3 = !slider3;
+  );
+
+  // Painel Superior de Trim & Telemetria
+  by = 56; bh = 74;
+  
+  // Bloco Input Trim
+  gfx_set(0.075, 0.082, 0.10, 1);
+  fill_roundrect(18, by, 210, bh, 8);
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(18, by, 210, bh, 8, 0);
+
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.58, 0.62, 0.70, 1);
+  gfx_x = 30; gfx_y = by + 10; gfx_drawstr("INPUT TRIM");
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = 165; gfx_y = by + 10;
+  slider1 > 0 ? gfx_drawstr("+"); gfx_drawnumber(slider1, 1); gfx_drawstr(" dB");
+
+  in_n = (slider1 + 12) / 24;
+  gfx_set(0.14, 0.16, 0.20, 1);
+  fill_roundrect(30, by + 32, 186, 8, 4);
+  gfx_set(0.32, 0.72, 0.96, 0.9);
+  gfx_rect(min(30 + 93, 30 + in_n * 186), by + 32, max(3, abs(in_n * 186 - 93)), 8);
+
+  // Medidor de Entrada
+  in_w = max(0, min(186, ((meter_in_db + 48) / 48) * 186));
+  gfx_set(0.12, 0.14, 0.17, 1);
+  fill_roundrect(30, by + 50, 186, 8, 4);
+  gfx_set(0.32, 0.72, 0.96, 0.65);
+  fill_roundrect(30, by + 50, max(2, in_w), 8, 4);
+
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= 18 && mouse_x <= 228 && mouse_y >= by && mouse_y <= by + bh ? (
+    drag_ctrl = 50;
+    drag_start_x = mouse_x;
+    drag_start_norm = in_n;
+    (time_precise() - last_click_time < 0.28) && (last_click_ctrl == 50) ? ( slider1 = 0; update_fusion_params(); );
+    last_click_time = time_precise(); last_click_ctrl = 50;
+  );
+
+  // Painel Central de Medidores Analógicos (Drive Harmonics & HF Comp GR)
+  mx = 238; mw = gfx_w - 476;
+  gfx_set(0.075, 0.082, 0.10, 1);
+  fill_roundrect(mx, by, mw, bh, 8);
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(mx, by, mw, bh, 8, 0);
+
+  // Barra Vintage Drive Saturation
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.95, 0.62, 0.24, 1);
+  gfx_x = mx + 16; gfx_y = by + 12; gfx_drawstr("VINTAGE DRIVE HARMONICS");
+  gfx_set(0.13, 0.15, 0.19, 1);
+  fill_roundrect(mx + 16, by + 28, (mw - 48) * 0.5, 12, 4);
+  drv_w = max(0, min((mw - 48) * 0.5, meter_drv * (mw - 48) * 0.5));
+  gfx_set(0.95, 0.62, 0.24, 0.92);
+  drv_w > 1 ? fill_roundrect(mx + 16, by + 28, max(4, drv_w), 12, 4);
+
+  // Barra HF Compressor Gain Reduction
+  gfx_set(0.25, 0.92, 0.78, 1);
+  gfx_x = mx + 32 + (mw - 48) * 0.5; gfx_y = by + 12;
+  gfx_drawstr("HF COMP GR: -"); gfx_drawnumber(meter_hf_gr, 1); gfx_drawstr(" dB");
+  gfx_set(0.13, 0.15, 0.19, 1);
+  fill_roundrect(mx + 32 + (mw - 48) * 0.5, by + 28, (mw - 48) * 0.5, 12, 4);
+  hfc_w = max(0, min((mw - 48) * 0.5, (meter_hf_gr / 12) * (mw - 48) * 0.5));
+  gfx_set(0.25, 0.92, 0.78, 0.92);
+  hfc_w > 1 ? fill_roundrect(mx + 32 + (mw - 48) * 0.5, by + 28, max(4, hfc_w), 12, 4);
+
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.50, 0.54, 0.62, 1);
+  gfx_x = mx + 16; gfx_y = by + 48;
+  gfx_drawstr("Fluxo Analógico em Série:  1. Drive  →  2. Violet EQ  →  3. HF Comp  →  4. Stereo Image  →  5. Transformer");
+
+  // Bloco Output Trim
+  gfx_set(0.075, 0.082, 0.10, 1);
+  fill_roundrect(gfx_w - 228, by, 210, bh, 8);
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(gfx_w - 228, by, 210, bh, 8, 0);
+
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.58, 0.62, 0.70, 1);
+  gfx_x = gfx_w - 216; gfx_y = by + 10; gfx_drawstr("OUTPUT TRIM");
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = gfx_w - 82; gfx_y = by + 10;
+  slider2 > 0 ? gfx_drawstr("+"); gfx_drawnumber(slider2, 1); gfx_drawstr(" dB");
+
+  out_n = (slider2 + 12) / 24;
+  gfx_set(0.14, 0.16, 0.20, 1);
+  fill_roundrect(gfx_w - 216, by + 32, 186, 8, 4);
+  gfx_set(0.25, 0.92, 0.78, 0.9);
+  gfx_rect(min(gfx_w - 216 + 93, gfx_w - 216 + out_n * 186), by + 32, max(3, abs(out_n * 186 - 93)), 8);
+
+  out_w = max(0, min(186, ((meter_out_db + 48) / 48) * 186));
+  gfx_set(0.12, 0.14, 0.17, 1);
+  fill_roundrect(gfx_w - 216, by + 50, 186, 8, 4);
+  gfx_set(0.25, 0.92, 0.78, 0.65);
+  fill_roundrect(gfx_w - 216, by + 50, max(2, out_w), 8, 4);
+
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= gfx_w - 228 && mouse_x <= gfx_w - 18 && mouse_y >= by && mouse_y <= by + bh ? (
+    drag_ctrl = 51;
+    drag_start_x = mouse_x;
+    drag_start_norm = out_n;
+    (time_precise() - last_click_time < 0.28) && (last_click_ctrl == 51) ? ( slider2 = 0; update_fusion_params(); );
+    last_click_time = time_precise(); last_click_ctrl = 51;
+  );
+);
+function draw_fusion_slider(px, py, pw, ctrl_id, label, val_str_type, val_num, val_norm, bipolar, ar, ag, ab) local(mid_x, knob_x, fill_w) (
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.65, 0.70, 0.78, 1);
+  gfx_x = px; gfx_y = py;
+  gfx_drawstr(label);
+
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = px + pw - 52; gfx_y = py;
+  val_str_type == 0 ? ( gfx_drawnumber(val_num, 0); gfx_drawstr("%"); ) :
+  val_str_type == 1 ? ( val_num > 0 ? gfx_drawstr("+"); gfx_drawnumber(val_num, 1); gfx_drawstr("dB"); ) :
+                      ( gfx_drawnumber(val_num / 1000, 1); gfx_drawstr("kHz"); );
+
+  gfx_set(0.14, 0.16, 0.20, 1);
+  fill_roundrect(px, py + 16, pw, 8, 4);
+
+  bipolar ? (
+    mid_x = px + pw * 0.5;
+    knob_x = px + val_norm * pw;
+    gfx_set(ar, ag, ab, 0.92);
+    gfx_rect(min(mid_x, knob_x), py + 16, max(3, abs(knob_x - mid_x)), 8);
+    gfx_set(0.95, 0.96, 0.98, 1);
+    gfx_circle(mid_x, py + 20, 2, 1);
+  ) : (
+    fill_w = max(4, min(pw, val_norm * pw));
+    gfx_set(ar, ag, ab, 0.92);
+    fill_roundrect(px, py + 16, fill_w, 8, 4);
+  );
+
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= px && mouse_x <= px + pw && mouse_y >= py - 2 && mouse_y <= py + 28 ? (
+    drag_ctrl = ctrl_id;
+    drag_start_x = mouse_x;
+    drag_start_norm = val_norm;
+
+    (time_precise() - last_click_time < 0.28) && (last_click_ctrl == ctrl_id) ? (
+      ctrl_id == 11 ? slider11 = 25 :
+      ctrl_id == 12 ? slider12 = 35 :
+      ctrl_id == 22 ? slider22 = 0 :
+      ctrl_id == 24 ? slider24 = 0 :
+      ctrl_id == 31 ? slider31 = -6.0 :
+      ctrl_id == 32 ? slider32 = 8000 :
+      ctrl_id == 41 ? slider41 = 0 :
+      ctrl_id == 42 ? slider42 = 0 : 0;
+      update_fusion_params();
+    );
+    last_click_time = time_precise();
+    last_click_ctrl = ctrl_id;
+  );
+);
+
+function draw_module_header(cx, cy, cw, title, act, sl_idx, r, g, b) (
+  act ? (
+    gfx_set(r, g, b, 1);
+    fill_roundrect(cx + 6, cy + 6, cw - 12, 26, 6);
+    gfx_set(0.05, 0.06, 0.08, 1);
+  ) : (
+    gfx_set(0.14, 0.16, 0.20, 1);
+    fill_roundrect(cx + 6, cy + 6, cw - 12, 26, 6);
+    gfx_set(0.65, 0.68, 0.74, 1);
+  );
+
+  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_x = cx + 14; gfx_y = cy + 12;
+  gfx_drawstr(title);
+
+  // Badge ON / OFF
+  act ? (
+    gfx_set(0.05, 0.06, 0.08, 0.85);
+    fill_roundrect(cx + cw - 44, cy + 11, 32, 16, 4);
+    gfx_set(0.98, 0.99, 1.0, 1);
+  ) : (
+    gfx_set(0.09, 0.10, 0.13, 1);
+    fill_roundrect(cx + cw - 44, cy + 11, 32, 16, 4);
+    gfx_set(0.50, 0.54, 0.60, 1);
+  );
+  gfx_setfont(1, "Segoe UI", 9, 'b');
+  gfx_x = cx + cw - (act ? 36 : 38); gfx_y = cy + 13;
+  gfx_drawstr(act ? "ON" : "OFF");
+
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= cx + 6 && mouse_x <= cx + cw - 6 && mouse_y >= cy + 6 && mouse_y <= cy + 32 ? (
+    slider(sl_idx) = !slider(sl_idx);
+    update_fusion_params();
+  );
+);
+
+function render_fusion_modules() local(cy, ch, col_w, m_idx, cx, cw, f_idx, fx, fw, delta_n, cur_n) (
+  cy = 144; ch = gfx_h - cy - 16;
+  col_w = (gfx_w - 36) / 5;
+
+  m_idx = 0;
+  loop(5,
+    cx = 18 + m_idx * col_w;
+    cw = col_w - 8;
+    gfx_set(0.085, 0.092, 0.112, 1);
+    fill_roundrect(cx, cy, cw, ch, 8);
+    gfx_set(0.18, 0.20, 0.25, 1);
+    gfx_roundrect(cx, cy, cw, ch, 8, 0);
+    m_idx += 1;
+  );
+
+  // MÓDULO 1: VINTAGE DRIVE
+  cx = 18 + 0*col_w; cw = col_w - 8;
+  draw_module_header(cx, cy, cw, "1 • VINTAGE DRIVE", slider10, 10, 0.95, 0.62, 0.24);
+  draw_fusion_slider(cx + 12, cy + 52,  cw - 24, 11, "DRIVE",   0, slider11, slider11 / 100, 0, 0.95, 0.62, 0.24);
+  draw_fusion_slider(cx + 12, cy + 104, cw - 24, 12, "DENSITY", 0, slider12, slider12 / 100, 0, 0.94, 0.36, 0.36);
+
+  gfx_set(0.11, 0.12, 0.15, 1);
+  fill_roundrect(cx + 12, cy + 165, cw - 24, ch - 180, 6);
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.55, 0.60, 0.68, 1);
+  gfx_x = cx + 20; gfx_y = cy + 178; gfx_drawstr("Saturacao harmonica");
+  gfx_x = cx + 20; gfx_y = cy + 194; gfx_drawstr("assimetrica de entrada");
+  gfx_x = cx + 20; gfx_y = cy + 210; gfx_drawstr("com calor analogico e");
+  gfx_x = cx + 20; gfx_y = cy + 226; gfx_drawstr("compressao de pico.");
+
+  // MÓDULO 2: VIOLET EQ
+  cx = 18 + 1*col_w; cw = col_w - 8;
+  draw_module_header(cx, cy, cw, "2 • VIOLET EQ", slider20, 20, 0.76, 0.48, 0.96);
+  draw_fusion_slider(cx + 12, cy + 52,  cw - 24, 22, "LOW SHELF",  1, slider22, (slider22 + 9) / 18, 1, 0.76, 0.48, 0.96);
+
+  // Seletor de Frequência Low (30 | 50 | 70 | 90 Hz)
+  fw = (cw - 24) / 4;
+  f_idx = 0;
+  loop(4,
+    fx = cx + 12 + f_idx * fw;
+    slider21 == f_idx ? ( gfx_set(0.76, 0.48, 0.96, 1); fill_roundrect(fx + 1, cy + 86, fw - 2, 18, 4); gfx_set(0.05, 0.06, 0.08, 1); )
+                      : ( gfx_set(0.13, 0.15, 0.19, 1); fill_roundrect(fx + 1, cy + 86, fw - 2, 18, 4); gfx_set(0.60, 0.65, 0.72, 1); );
+    gfx_setfont(1, "Segoe UI", 9, 'b');
+    gfx_x = fx + 8; gfx_y = cy + 89;
+    gfx_drawnumber(f_idx==0?30 : f_idx==1?50 : f_idx==2?70 : 90, 0);
+    (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= fx && mouse_x <= fx + fw && mouse_y >= cy + 84 && mouse_y <= cy + 106 ? (
+      slider21 = f_idx; update_fusion_params();
+    );
+    f_idx += 1;
+  );
+
+  draw_fusion_slider(cx + 12, cy + 126, cw - 24, 24, "HIGH SHELF", 1, slider24, (slider24 + 9) / 18, 1, 0.76, 0.48, 0.96);
+
+  // Seletor de Frequência High (8 | 12 | 16 | 20 kHz)
+  f_idx = 0;
+  loop(4,
+    fx = cx + 12 + f_idx * fw;
+    slider23 == f_idx ? ( gfx_set(0.76, 0.48, 0.96, 1); fill_roundrect(fx + 1, cy + 160, fw - 2, 18, 4); gfx_set(0.05, 0.06, 0.08, 1); )
+                      : ( gfx_set(0.13, 0.15, 0.19, 1); fill_roundrect(fx + 1, cy + 160, fw - 2, 18, 4); gfx_set(0.60, 0.65, 0.72, 1); );
+    gfx_setfont(1, "Segoe UI", 9, 'b');
+    gfx_x = fx + 6; gfx_y = cy + 163;
+    gfx_drawnumber(f_idx==0?8 : f_idx==1?12 : f_idx==2?16 : 20, 0); gfx_drawstr("k");
+    (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= fx && mouse_x <= fx + fw && mouse_y >= cy + 158 && mouse_y <= cy + 180 ? (
+      slider23 = f_idx; update_fusion_params();
+    );
+    f_idx += 1;
+  );
+
+  gfx_set(0.11, 0.12, 0.15, 1);
+  fill_roundrect(cx + 12, cy + 194, cw - 24, ch - 209, 6);
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.55, 0.60, 0.68, 1);
+  gfx_x = cx + 20; gfx_y = cy + 204; gfx_drawstr("Curvas Baxandall suaves");
+  gfx_x = cx + 20; gfx_y = cy + 220; gfx_drawstr("de fase minima.");
+
+  // MÓDULO 3: HF COMPRESSOR
+  cx = 18 + 2*col_w; cw = col_w - 8;
+  draw_module_header(cx, cy, cw, "3 • HF COMP", slider30, 30, 0.25, 0.92, 0.78);
+  draw_fusion_slider(cx + 12, cy + 52,  cw - 24, 31, "THRESHOLD", 1, slider31, (slider31 + 24) / 30, 0, 0.25, 0.92, 0.78);
+  draw_fusion_slider(cx + 12, cy + 104, cw - 24, 32, "X-OVER",    2, slider32, (slider32 - 3000) / 13000, 0, 0.32, 0.72, 0.96);
+
+  gfx_set(0.11, 0.12, 0.15, 1);
+  fill_roundrect(cx + 12, cy + 165, cw - 24, ch - 180, 6);
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.55, 0.60, 0.68, 1);
+  gfx_x = cx + 20; gfx_y = cy + 178; gfx_drawstr("Limita apenas agudos");
+  gfx_x = cx + 20; gfx_y = cy + 194; gfx_drawstr("acima do X-Over,");
+  gfx_x = cx + 20; gfx_y = cy + 210; gfx_drawstr("domando pratos e");
+  gfx_x = cx + 20; gfx_y = cy + 226; gfx_drawstr("aspereza estilo fita.");
+
+  // MÓDULO 4: STEREO IMAGE
+  cx = 18 + 3*col_w; cw = col_w - 8;
+  draw_module_header(cx, cy, cw, "4 • STEREO IMAGE", slider40, 40, 0.32, 0.72, 0.96);
+  draw_fusion_slider(cx + 12, cy + 52,  cw - 24, 41, "WIDTH (SIDE)", 1, slider41, (slider41 + 6) / 12, 1, 0.32, 0.72, 0.96);
+  draw_fusion_slider(cx + 12, cy + 104, cw - 24, 42, "LOW SPACE",    1, slider42, (slider42 + 6) / 12, 1, 0.28, 0.80, 0.48);
+
+  gfx_set(0.11, 0.12, 0.15, 1);
+  fill_roundrect(cx + 12, cy + 165, cw - 24, ch - 180, 6);
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.55, 0.60, 0.68, 1);
+  gfx_x = cx + 20; gfx_y = cy + 178; gfx_drawstr("Matriz Mid/Side com");
+  gfx_x = cx + 20; gfx_y = cy + 194; gfx_drawstr("realce de espacialidade");
+  gfx_x = cx + 20; gfx_y = cy + 210; gfx_drawstr("nos graves laterais");
+  gfx_x = cx + 20; gfx_y = cy + 226; gfx_drawstr("mantendo o centro.");
+
+  // MÓDULO 5: TRANSFORMER
+  cx = 18 + 4*col_w; cw = col_w - 8;
+  draw_module_header(cx, cy, cw, "5 • TRANSFORMER", slider50, 50, 0.94, 0.36, 0.36);
+
+  gfx_set(0.11, 0.12, 0.15, 1);
+  fill_roundrect(cx + 12, cy + 52, cw - 24, ch - 67, 6);
+  gfx_setfont(1, "Segoe UI", 11, 'b');
+  slider50 ? gfx_set(0.94, 0.36, 0.36, 1) : gfx_set(0.50, 0.54, 0.60, 1);
+  gfx_x = cx + 20; gfx_y = cy + 68;
+  gfx_drawstr(slider50 ? "CIRCUIT ENGAGED" : "CIRCUIT BYPASSED");
+
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.55, 0.60, 0.68, 1);
+  gfx_x = cx + 20; gfx_y = cy + 98;  gfx_drawstr("Nucleo magnetico");
+  gfx_x = cx + 20; gfx_y = cy + 114; gfx_drawstr("customizado no estagio");
+  gfx_x = cx + 20; gfx_y = cy + 130; gfx_drawstr("de saida:");
+  gfx_x = cx + 20; gfx_y = cy + 156; gfx_drawstr("• Peso subgrave (38Hz)");
+  gfx_x = cx + 20; gfx_y = cy + 174; gfx_drawstr("• Brilho harmonico");
+  gfx_x = cx + 20; gfx_y = cy + 192; gfx_drawstr("• Cola analogica final");
+
+  !(mouse_cap & 1) ? drag_ctrl = -1;
+
+  drag_ctrl > 0 ? (
+    delta_n = (mouse_x - drag_start_x) / 130;
+    cur_n = max(0, min(1, drag_start_norm + delta_n));
+
+    drag_ctrl == 11 ? slider11 = cur_n * 100 :
+    drag_ctrl == 12 ? slider12 = cur_n * 100 :
+    drag_ctrl == 22 ? ( slider22 = -9 + cur_n * 18; abs(slider22) < 0.2 ? slider22 = 0; ) :
+    drag_ctrl == 24 ? ( slider24 = -9 + cur_n * 18; abs(slider24) < 0.2 ? slider24 = 0; ) :
+    drag_ctrl == 31 ? slider31 = -24 + cur_n * 30 :
+    drag_ctrl == 32 ? slider32 = 3000 + cur_n * 13000 :
+    drag_ctrl == 41 ? ( slider41 = -6 + cur_n * 12; abs(slider41) < 0.15 ? slider41 = 0; ) :
+    drag_ctrl == 42 ? ( slider42 = -6 + cur_n * 12; abs(slider42) < 0.15 ? slider42 = 0; ) :
+    drag_ctrl == 50 ? ( slider1 = -12 + cur_n * 24; abs(slider1) < 0.2 ? slider1 = 0; ) :
+    drag_ctrl == 51 ? ( slider2 = -12 + cur_n * 24; abs(slider2) < 0.2 ? slider2 = 0; ) : 0;
+    update_fusion_params();
+  );
+);
+
+render_fusion_header_and_meters();
+render_fusion_modules();
+last_cap = mouse_cap;
