@@ -41,5 +41,10 @@
         <source main="main">https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Drum%20Shaper%20%5BOthonMix%5D</source>
       </version>
     </reapack>
+     <reapack name="Stereo Imager [OthonMix].jsfx" type="effect" desc="Stereo Imager [OthonMix]">
+   <version name="1.0" author="Othon Felipe (OthonMix)">
+     <source main="main">https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Stereo%20Imager%20%5BOthonMix%5D</source>
+   </version>
+ </reapack>
   </category>
 </index>
