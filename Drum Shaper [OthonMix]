@@ -1,0 +1,479 @@
+desc:Drum Shaper [OthonMix]
+//author: Othon Felipe (OthonMix) - @othonmix
+
+slider1:0<-100,100,0.5>-Attack (%)
+slider2:0<-100,100,0.5>-Sustain (%)
+slider3:20<0,100,0.5>-Mojo (%)
+slider4:100<0,100,1>-Mix Dry/Wet (%)
+slider5:0<-12,12,0.1>-Output Gain (dB)
+
+slider6:1<0,1,1{Off,On}>-Shaper Active
+slider7:1<0,1,1{Off,On}>-Soft Clip Output
+slider8:0<0,2,1{Kick,Snare,Bus}>-Drum Mode
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+pi = 3.141592653589793;
+
+env_fast = 0;
+env_slow = 0;
+env_body = 0;
+
+mojo_lp_L = 0; mojo_lp_R = 0;
+mojo_hp_xL = 0; mojo_hp_yL = 0;
+mojo_hp_xR = 0; mojo_hp_yR = 0;
+
+hist_len = 260;
+hist_in  = 10000;
+hist_att = 11000;
+hist_sus = 12000;
+hist_pos = 0;
+acc_in   = 0;
+acc_att  = 0;
+acc_sus  = 0;
+acc_cnt  = 0;
+
+meter_in_db  = -90;
+meter_out_db = -90;
+cur_att_db   = 0;
+cur_sus_db   = 0;
+
+drag_ctrl = -1;
+last_click_time = 0;
+last_click_ctrl = -1;
+
+function init_ds_buffers() local(k) (
+  k = 0;
+  loop(hist_len,
+    hist_in[k]  = 0;
+    hist_att[k] = 0;
+    hist_sus[k] = 0;
+    k += 1;
+  );
+);
+init_ds_buffers();
+function fast_tanh(v) local(e2v) (
+  v = max(-10, min(10, v));
+  e2v = exp(2 * v);
+  (e2v - 1) / (e2v + 1);
+);
+
+function update_ds_params() local(att_ms, slow_ms, body_ms, w_lo, w_hi) (
+  att_amt  = slider1 * 0.01;
+  sus_amt  = slider2 * 0.01;
+  mojo_amt = slider3 * 0.01;
+  mix_wet  = slider4 * 0.01;
+  out_lin  = 10 ^ (slider5 / 20);
+
+  slider8 == 0 ? (
+    att_ms  = 1.5;
+    slow_ms = 22.0;
+    body_ms = 160.0;
+    w_lo = 2 * pi * 95 / srate;
+    w_hi = 2 * pi * 3200 / srate;
+  ) : slider8 == 1 ? (
+    att_ms  = 0.6;
+    slow_ms = 14.0;
+    body_ms = 130.0;
+    w_lo = 2 * pi * 180 / srate;
+    w_hi = 2 * pi * 4800 / srate;
+  ) : (
+    att_ms  = 1.0;
+    slow_ms = 18.0;
+    body_ms = 145.0;
+    w_lo = 2 * pi * 120 / srate;
+    w_hi = 2 * pi * 4000 / srate;
+  );
+
+  fast_att = exp(-1 / max(1, (att_ms * 0.001) * srate));
+  fast_rel = exp(-1 / max(1, (18.0 * 0.001) * srate));
+
+  slow_att = exp(-1 / max(1, (slow_ms * 0.001) * srate));
+  slow_rel = exp(-1 / max(1, (45.0 * 0.001) * srate));
+
+  body_att = exp(-1 / max(1, (8.0 * 0.001) * srate));
+  body_rel = exp(-1 / max(1, (body_ms * 0.001) * srate));
+
+  mojo_lp_c = 1 - exp(-w_lo);
+  mojo_hp_a = exp(-w_hi);
+  mojo_hp_b = (1 + mojo_hp_a) * 0.5;
+);
+
+function soft_clip_stage(x) local(ax) (
+  ax = abs(x);
+  ax <= 0.75 ? x : (
+    sign(x) * (0.75 + 0.25 * fast_tanh((ax - 0.75) * 4.0));
+  );
+);
+
+function process_ds_audio() local(inL, inR, det, diff_att, ratio_sus, att_gain_db, sus_gain_db, dyn_gain, wetL, wetR, hiL, hiR, satL, satR, in_pk, out_pk) (
+  inL = spl0;
+  inR = spl1;
+
+  slider6 ? (
+    det = max(abs(inL), abs(inR)) + 0.0000001;
+
+    det > env_fast ? (
+      env_fast = fast_att * env_fast + (1 - fast_att) * det;
+    ) : (
+      env_fast = fast_rel * env_fast + (1 - fast_rel) * det;
+    );
+
+    det > env_slow ? (
+      env_slow = slow_att * env_slow + (1 - slow_att) * det;
+    ) : (
+      env_slow = slow_rel * env_slow + (1 - slow_rel) * det;
+    );
+
+    det > env_body ? (
+      env_body = body_att * env_body + (1 - body_att) * det;
+    ) : (
+      env_body = body_rel * env_body + (1 - body_rel) * det;
+    );
+
+    diff_att = max(0, (env_fast - env_slow) / max(0.0005, env_slow + 0.02));
+    diff_att = min(2.5, diff_att);
+    att_gain_db = att_amt * diff_att * 9.0;
+
+    ratio_sus = max(0, (env_body - env_fast) / max(0.0005, env_body + 0.02));
+    ratio_sus = min(2.0, ratio_sus);
+    sus_gain_db = sus_amt * ratio_sus * 10.0;
+
+    cur_att_db = cur_att_db * 0.992 + att_gain_db * 0.008;
+    cur_sus_db = cur_sus_db * 0.992 + sus_gain_db * 0.008;
+
+    dyn_gain = 10 ^ ((att_gain_db + sus_gain_db) / 20);
+    wetL = inL * dyn_gain;
+    wetR = inR * dyn_gain;
+
+    mojo_amt > 0.005 ? (
+      mojo_lp_L += mojo_lp_c * (wetL - mojo_lp_L);
+      mojo_lp_R += mojo_lp_c * (wetR - mojo_lp_R);
+
+      hiL = mojo_hp_b * (wetL - mojo_hp_xL) + mojo_hp_a * mojo_hp_yL;
+      mojo_hp_xL = wetL; mojo_hp_yL = hiL;
+
+      hiR = mojo_hp_b * (wetR - mojo_hp_xR) + mojo_hp_a * mojo_hp_yR;
+      mojo_hp_xR = wetR; mojo_hp_yR = hiR;
+
+      satL = fast_tanh(wetL * (1 + mojo_amt * 1.4)) * 0.85;
+      satR = fast_tanh(wetR * (1 + mojo_amt * 1.4)) * 0.85;
+
+      wetL = wetL * (1 - mojo_amt * 0.25) + satL * (mojo_amt * 0.35) + (mojo_lp_L * 0.35 + hiL * 0.25) * mojo_amt;
+      wetR = wetR * (1 - mojo_amt * 0.25) + satR * (mojo_amt * 0.35) + (mojo_lp_R * 0.35 + hiR * 0.25) * mojo_amt;
+    );
+
+    wetL = (inL * (1 - mix_wet) + wetL * mix_wet) * out_lin;
+    wetR = (inR * (1 - mix_wet) + wetR * mix_wet) * out_lin;
+
+    slider7 ? (
+      wetL = soft_clip_stage(wetL);
+      wetR = soft_clip_stage(wetR);
+    );
+
+    spl0 = wetL;
+    spl1 = wetR;
+  ) : (
+    cur_att_db = 0;
+    cur_sus_db = 0;
+  );
+
+  in_pk = 20 * log10(max(0.00001, max(abs(inL), abs(inR))));
+  out_pk = 20 * log10(max(0.00001, max(abs(spl0), abs(spl1))));
+
+  in_pk > meter_in_db ? meter_in_db = in_pk : meter_in_db = meter_in_db * 0.9992 + in_pk * 0.0008;
+  out_pk > meter_out_db ? meter_out_db = out_pk : meter_out_db = meter_out_db * 0.9992 + out_pk * 0.0008;
+
+  acc_in  = max(acc_in, max(abs(inL), abs(inR)));
+  abs(att_gain_db) > abs(acc_att) ? acc_att = att_gain_db;
+  abs(sus_gain_db) > abs(acc_sus) ? acc_sus = sus_gain_db;
+  acc_cnt += 1;
+  acc_cnt >= 320 ? (
+    hist_in[hist_pos]  = acc_in;
+    hist_att[hist_pos] = acc_att;
+    hist_sus[hist_pos] = acc_sus;
+    hist_pos += 1;
+    hist_pos >= hist_len ? hist_pos = 0;
+    acc_in = 0; acc_att = 0; acc_sus = 0; acc_cnt = 0;
+  );
+);
+
+update_ds_params();
+
+@slider
+update_ds_params();
+
+@sample
+process_ds_audio();
+@gfx 900 490
+function fill_roundrect(rx, ry, rw, rh, rad) local(r) (
+  r = min(rad, min(rw * 0.5, rh * 0.5));
+  gfx_rect(rx + r, ry, rw - 2*r, rh);
+  gfx_rect(rx, ry + r, rw, rh - 2*r);
+  gfx_circle(rx + r, ry + r, r, 1);
+  gfx_circle(rx + rw - r - 1, ry + r, r, 1);
+  gfx_circle(rx + r, ry + rh - r - 1, r, 1);
+  gfx_circle(rx + rw - r - 1, ry + rh - r - 1, r, 1);
+);
+
+function draw_toggle_btn(bx, by, bw, bh, state, label) local(tw, th) (
+  state ? (
+    gfx_set(0.94, 0.96, 0.98, 1);
+    fill_roundrect(bx, by, bw, bh, 6);
+    gfx_set(0.06, 0.07, 0.09, 1);
+  ) : (
+    gfx_set(0.13, 0.14, 0.18, 1);
+    fill_roundrect(bx, by, bw, bh, 6);
+    gfx_set(0.24, 0.27, 0.33, 1);
+    gfx_roundrect(bx, by, bw, bh, 6, 0);
+    gfx_set(0.62, 0.66, 0.73, 1);
+  );
+  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_measurestr(label, tw, th);
+  gfx_x = bx + (bw - tw) * 0.5;
+  gfx_y = by + (bh - th) * 0.5;
+  gfx_drawstr(label);
+);
+
+function render_ds_top_and_scope() local(gx, gy, gw, gh, seg_x, seg_w, m_idx, bx, bw, i, idx, v_in, v_att, v_sus, bar_w, px, mid_y, wh, ah, sh, mx, my, mw, mh, in_h, out_h) (
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(0, 0, gfx_w, gfx_h);
+
+  gfx_set(0.075, 0.082, 0.10, 1);
+  gfx_rect(0, 0, gfx_w, 44);
+  gfx_set(0.16, 0.18, 0.22, 1);
+  gfx_line(0, 44, gfx_w, 44);
+
+  gfx_setfont(1, "Segoe UI", 14, 'b');
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = 18; gfx_y = 13;
+  gfx_drawstr("DS-10 DRUM SHAPER");
+
+  gfx_setfont(1, "Segoe UI", 11, 0);
+  gfx_set(0.52, 0.56, 0.64, 1);
+  gfx_x = 178; gfx_y = 15;
+  gfx_drawstr("//  by Othon Felipe (OthonMix)  •  @othonmix");
+
+  sc_bx = gfx_w - 232;
+  draw_toggle_btn(sc_bx, 10, 108, 24, slider7, slider7 ? "SOFT CLIP: ON" : "SOFT CLIP: OFF");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= sc_bx && mouse_x <= sc_bx + 108 && mouse_y >= 10 && mouse_y <= 34 ? (
+    slider7 = !slider7;
+  );
+
+  sh_bx = gfx_w - 116;
+  draw_toggle_btn(sh_bx, 10, 98, 24, slider6, slider6 ? "SHAPER: ON" : "SHAPER: OFF");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= sh_bx && mouse_x <= sh_bx + 98 && mouse_y >= 10 && mouse_y <= 34 ? (
+    slider6 = !slider6;
+  );
+
+  seg_x = 18; seg_w = 340;
+  gfx_set(0.085, 0.092, 0.112, 1);
+  fill_roundrect(seg_x, 56, seg_w, 32, 8);
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(seg_x, 56, seg_w, 32, 8, 0);
+
+  bw = (seg_w - 12) / 3;
+  m_idx = 0;
+  loop(3,
+    bx = seg_x + 4 + m_idx * (bw + 2);
+    slider8 == m_idx ? (
+      m_idx == 0 ? gfx_set(0.94, 0.36, 0.36, 1) : m_idx == 1 ? gfx_set(0.95, 0.62, 0.24, 1) : gfx_set(0.25, 0.90, 0.74, 1);
+      fill_roundrect(bx, 60, bw, 24, 6);
+      gfx_set(0.05, 0.06, 0.08, 1);
+    ) : (
+      gfx_set(0.62, 0.66, 0.74, 1);
+    );
+    gfx_setfont(1, "Segoe UI", 11, 'b');
+    m_idx == 0 ? ( gfx_x = bx + 38; gfx_y = 65; gfx_drawstr("KICK"); ) :
+    m_idx == 1 ? ( gfx_x = bx + 32; gfx_y = 65; gfx_drawstr("SNARE"); ) :
+                 ( gfx_x = bx + 40; gfx_y = 65; gfx_drawstr("BUS"); );
+
+    (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= bx && mouse_x <= bx + bw && mouse_y >= 56 && mouse_y <= 88 ? (
+      slider8 = m_idx;
+      update_ds_params();
+    );
+    m_idx += 1;
+  );
+
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.25, 0.92, 0.78, 1);
+  gfx_x = seg_x + seg_w + 22; gfx_y = 66;
+  gfx_drawstr("● ATTACK ENVELOPE");
+  gfx_set(0.76, 0.48, 0.96, 1);
+  gfx_x = seg_x + seg_w + 155; gfx_y = 66;
+  gfx_drawstr("● SUSTAIN ENVELOPE");
+
+  gx = 18; gy = 98; gw = 730; gh = 222;
+  gfx_set(0.075, 0.082, 0.10, 1);
+  fill_roundrect(gx, gy, gw, gh, 8);
+
+  mid_y = gy + gh * 0.5;
+  gfx_set(0.16, 0.18, 0.22, 0.8);
+  gfx_line(gx + 6, mid_y, gx + gw - 6, mid_y);
+
+  bar_w = (gw - 16) / hist_len;
+  i = 0;
+  loop(hist_len,
+    idx = (hist_pos + i) % hist_len;
+    v_in  = hist_in[idx];
+    v_att = hist_att[idx];
+    v_sus = hist_sus[idx];
+    px = gx + 8 + i * bar_w;
+
+    wh = max(0, min(gh * 0.44, v_in * (gh * 0.44)));
+    wh > 1 ? (
+      gfx_set(0.32, 0.72, 0.96, 0.28);
+      gfx_rect(px, mid_y - wh, max(1.5, bar_w - 0.5), wh * 2);
+    );
+
+    abs(v_att) > 0.15 ? (
+      ah = max(2, min(gh * 0.44, (abs(v_att) / 14) * (gh * 0.44)));
+      v_att > 0 ? gfx_set(0.25, 0.92, 0.78, 0.9) : gfx_set(0.94, 0.36, 0.36, 0.9);
+      gfx_rect(px, mid_y - ah, max(1.5, bar_w - 0.5), ah);
+    );
+
+    abs(v_sus) > 0.15 ? (
+      sh = max(2, min(gh * 0.44, (abs(v_sus) / 14) * (gh * 0.44)));
+      v_sus > 0 ? gfx_set(0.76, 0.48, 0.96, 0.85) : gfx_set(0.95, 0.62, 0.24, 0.85);
+      gfx_rect(px, mid_y, max(1.5, bar_w - 0.5), sh);
+    );
+
+    i += 1;
+  );
+
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(gx, gy, gw, gh, 8, 0);
+
+  mx = gx + gw + 14; my = 56; mw = gfx_w - mx - 18; mh = 264;
+  gfx_set(0.075, 0.082, 0.10, 1);
+  fill_roundrect(mx, my, mw, mh, 8);
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(mx, my, mw, mh, 8, 0);
+
+  gfx_set(0.13, 0.15, 0.19, 1);
+  fill_roundrect(mx + 22, my + 28, 28, mh - 50, 4);
+  in_h = max(0, min(mh - 50, ((meter_in_db + 48) / 48) * (mh - 50)));
+  gfx_set(0.32, 0.72, 0.96, 0.9);
+  gfx_rect(mx + 22, my + mh - 22 - in_h, 28, in_h);
+
+  gfx_set(0.13, 0.15, 0.19, 1);
+  fill_roundrect(mx + 70, my + 28, 28, mh - 50, 4);
+  out_h = max(0, min(mh - 50, ((meter_out_db + 48) / 48) * (mh - 50)));
+  gfx_set(0.25, 0.90, 0.74, 0.9);
+  gfx_rect(mx + 70, my + mh - 22 - out_h, 28, out_h);
+
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.65, 0.70, 0.78, 1);
+  gfx_x = mx + 29; gfx_y = my + 10; gfx_drawstr("IN");
+  gfx_set(0.25, 0.90, 0.74, 1);
+  gfx_x = mx + 72; gfx_y = my + 10; gfx_drawstr("OUT");
+);
+function draw_ds_card(cx, cy, cw, ch, idx, title, val_norm, bipolar, accent_r, accent_g, accent_b) local(bar_x, bar_y, bar_w, bar_h, fill_w, mid_x, knob_x) (
+  gfx_set(0.085, 0.092, 0.112, 1);
+  fill_roundrect(cx, cy, cw, ch, 8);
+
+  drag_ctrl == idx ? (
+    gfx_set(accent_r, accent_g, accent_b, 0.8);
+  ) : (
+    gfx_set(0.18, 0.20, 0.25, 1);
+  );
+  gfx_roundrect(cx, cy, cw, ch, 8, 0);
+
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.58, 0.62, 0.70, 1);
+  gfx_x = cx + 12; gfx_y = cy + 12;
+  gfx_drawstr(title);
+
+  gfx_setfont(1, "Segoe UI", 18, 'b');
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = cx + 12; gfx_y = cy + 36;
+  idx == 0 ? ( slider1 > 0 ? gfx_drawstr("+"); gfx_drawnumber(slider1, 0); gfx_drawstr("%"); ) :
+  idx == 1 ? ( slider2 > 0 ? gfx_drawstr("+"); gfx_drawnumber(slider2, 0); gfx_drawstr("%"); ) :
+  idx == 2 ? ( gfx_drawnumber(slider3, 0); gfx_drawstr("%"); ) :
+  idx == 3 ? ( gfx_drawnumber(slider4, 0); gfx_drawstr("%"); ) :
+             ( slider5 > 0 ? gfx_drawstr("+"); gfx_drawnumber(slider5, 1); gfx_drawstr(" dB"); );
+
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.48, 0.52, 0.60, 1);
+  gfx_x = cx + 12; gfx_y = cy + 66;
+  idx == 0 ? gfx_drawstr("Impacto da baqueta / transiente") :
+  idx == 1 ? gfx_drawstr("Corpo, cauda e ambiencia") :
+  idx == 2 ? gfx_drawstr("Peso harmonico e cola DS-10") :
+  idx == 3 ? gfx_drawstr("Balanco paralelo Dry / Wet") :
+             gfx_drawstr("Nivel de saida final");
+
+  bar_x = cx + 12; bar_y = cy + ch - 22; bar_w = cw - 24; bar_h = 8;
+  gfx_set(0.14, 0.16, 0.20, 1);
+  fill_roundrect(bar_x, bar_y, bar_w, bar_h, 4);
+
+  bipolar ? (
+    mid_x = bar_x + bar_w * 0.5;
+    knob_x = bar_x + val_norm * bar_w;
+    gfx_set(accent_r, accent_g, accent_b, 0.9);
+    gfx_rect(min(mid_x, knob_x), bar_y, max(3, abs(knob_x - mid_x)), bar_h);
+    gfx_set(0.95, 0.96, 0.98, 1);
+    gfx_circle(mid_x, bar_y + 4, 2, 1);
+  ) : (
+    fill_w = max(4, min(bar_w, val_norm * bar_w));
+    gfx_set(accent_r, accent_g, accent_b, 0.9);
+    fill_roundrect(bar_x, bar_y, fill_w, bar_h, 4);
+  );
+
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= cx && mouse_x <= cx + cw && mouse_y >= cy && mouse_y <= cy + ch ? (
+    drag_ctrl = idx;
+    drag_start_y = mouse_y;
+    drag_start_norm = val_norm;
+
+    (time_precise() - last_click_time < 0.28) && (last_click_ctrl == idx) ? (
+      idx == 0 ? slider1 = 0 :
+      idx == 1 ? slider2 = 0 :
+      idx == 2 ? slider3 = 20 :
+      idx == 3 ? slider4 = 100 :
+                 slider5 = 0;
+      update_ds_params();
+    );
+    last_click_time = time_precise();
+    last_click_ctrl = idx;
+  );
+);
+
+function render_ds_controls() local(card_y, card_h, col_w, n0, n1, n2, n3, n4, delta_n, cur_n) (
+  card_y = 336; card_h = gfx_h - card_y - 16;
+  col_w = (gfx_w - 36) / 5;
+
+  n0 = (slider1 + 100) / 200;
+  n1 = (slider2 + 100) / 200;
+  n2 = slider3 / 100;
+  n3 = slider4 / 100;
+  n4 = (slider5 + 12) / 24;
+
+  draw_ds_card(18 + 0*col_w, card_y, col_w - 8, card_h, 0, "ATTACK",      n0, 1, 0.25, 0.92, 0.78);
+  draw_ds_card(18 + 1*col_w, card_y, col_w - 8, card_h, 1, "SUSTAIN",     n1, 1, 0.76, 0.48, 0.96);
+  draw_ds_card(18 + 2*col_w, card_y, col_w - 8, card_h, 2, "MOJO",        n2, 0, 0.95, 0.62, 0.24);
+  draw_ds_card(18 + 3*col_w, card_y, col_w - 8, card_h, 3, "DRY/WET MIX", n3, 0, 0.32, 0.72, 0.96);
+  draw_ds_card(18 + 4*col_w, card_y, col_w - 8, card_h, 4, "OUTPUT GAIN", n4, 1, 0.94, 0.36, 0.36);
+
+  !(mouse_cap & 1) ? drag_ctrl = -1;
+
+  (drag_ctrl >= 0 && drag_ctrl <= 4) ? (
+    delta_n = (drag_start_y - mouse_y) / 140;
+    cur_n = max(0, min(1, drag_start_norm + delta_n));
+
+    drag_ctrl == 0 ? ( slider1 = -100 + cur_n * 200; abs(slider1) < 2.5 ? slider1 = 0; ) :
+    drag_ctrl == 1 ? ( slider2 = -100 + cur_n * 200; abs(slider2) < 2.5 ? slider2 = 0; ) :
+    drag_ctrl == 2 ? ( slider3 = cur_n * 100; ) :
+    drag_ctrl == 3 ? ( slider4 = cur_n * 100; ) :
+                     ( slider5 = -12 + cur_n * 24; abs(slider5) < 0.2 ? slider5 = 0; );
+    update_ds_params();
+  );
+);
+
+render_ds_top_and_scope();
+render_ds_controls();
+
+last_cap = mouse_cap;
+
