@@ -1,0 +1,475 @@
+desc:Stereo Imager [OthonMix]
+//author: Othon Felipe (OthonMix) - @othonmix
+
+slider1:1.00<0.00,2.50,0.01>-Stereo Width
+slider2:0.0<-45.0,45.0,0.5>-Asymmetry (deg)
+slider3:0.0<-45.0,45.0,0.5>-Rotation (deg)
+slider4:100<20,300,1>-Bass Mono Freq (Hz)
+slider5:0.0<-12.0,12.0,0.1>-Output Gain (dB)
+
+slider6:1<0,1,1{Off,On}>-Imager Active
+slider7:0<0,1,1{Off,On}>-Bass Mono Active
+slider8:0<0,1,1{Off,On}>-Phase Invert L
+slider9:0<0,1,1{Off,On}>-Phase Invert R
+slider10:0<0,1,1{Off,On}>-Swap L/R
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+pi = 3.141592653589793;
+
+// Buffer circular para o Goniômetro / Vectorscope (512 pontos L/R)
+scope_len = 512;
+scope_L = 10000;
+scope_R = 11000;
+scope_pos = 0;
+
+// Filtros Linkwitz-Riley 12dB para Bass Mono (mantém graves em mono sem alterar fase)
+bm_lp1_L = 0; bm_lp2_L = 0;
+bm_lp1_R = 0; bm_lp2_R = 0;
+
+// Correlação de fase e medidores L/R
+corr_num = 0;
+corr_denL = 0.000001;
+corr_denR = 0.000001;
+corr_val = 1.0;
+
+meter_L_db = -90;
+meter_R_db = -90;
+
+drag_ctrl = -1;
+last_click_time = 0;
+last_click_ctrl = -1;
+
+function init_s1_buffers() local(k) (
+  k = 0;
+  loop(scope_len,
+    scope_L[k] = 0;
+    scope_R[k] = 0;
+    k += 1;
+  );
+);
+init_s1_buffers();
+function update_s1_params() local(asym_rad, rot_rad, w_bm) (
+  width_val = slider1;
+  asym_rad  = (slider2 * pi) / 180.0;
+  rot_rad   = (slider3 * pi) / 180.0;
+  out_lin   = 10 ^ (slider5 / 20);
+
+  // Coeficientes trigonométricos para Asymmetry e Rotation fiéis ao S1
+  cos_rot = cos(rot_rad);
+  sin_rot = sin(rot_rad);
+  tan_asym = sin(asym_rad) / max(0.2, cos(asym_rad));
+
+  // Filtro passa-baixas 12dB/oct para centralizar os graves (Bass Mono)
+  w_bm = 2 * pi * max(20, min(300, slider4)) / srate;
+  bm_c = 1 - exp(-w_bm);
+
+  corr_coef = exp(-1 / max(1, 0.150 * srate));
+);
+
+function process_s1_audio() local(inL, inR, tmp, mid_s, side_s, mid_asym, side_asym, outL, outR, rotL, rotR, lowL, lowR, hiL, hiR, low_mono, pkL, pkR) (
+  inL = spl0;
+  inR = spl1;
+
+  slider6 ? (
+    // Inversão de fase individual e Swap L/R no estágio de entrada (como no S1)
+    slider8 ? inL = -inL;
+    slider9 ? inR = -inR;
+    slider10 ? ( tmp = inL; inL = inR; inR = tmp; );
+
+    // Codificação Mid / Side
+    mid_s  = (inL + inR) * 0.5;
+    side_s = (inL - inR) * 0.5;
+
+    // Aplica Width (abertura estéreo)
+    side_s *= width_val;
+
+    // Aplica Asymmetry (inclina o centro sem perder a largura relativa)
+    mid_asym  = mid_s + side_s * tan_asym * 0.5;
+    side_asym = side_s + mid_s * tan_asym * 0.5;
+
+    // Decodificação para L / R
+    outL = mid_asym + side_asym;
+    outR = mid_asym - side_asym;
+
+    // Aplica Rotation (rotação angular do palco estéreo)
+    rotL = outL * cos_rot - outR * sin_rot;
+    rotR = outL * sin_rot + outR * cos_rot;
+    outL = rotL;
+    outR = rotR;
+
+    // Bass Mono (centraliza frequências abaixo do corte escolhido)
+    slider7 ? (
+      bm_lp1_L += bm_c * (outL - bm_lp1_L);
+      bm_lp2_L += bm_c * (bm_lp1_L - bm_lp2_L);
+      lowL = bm_lp2_L;
+
+      bm_lp1_R += bm_c * (outR - bm_lp1_R);
+      bm_lp2_R += bm_c * (bm_lp1_R - bm_lp2_R);
+      lowR = bm_lp2_R;
+
+      hiL = outL - lowL;
+      hiR = outR - lowR;
+
+      low_mono = (lowL + lowR) * 0.5;
+      outL = low_mono + hiL;
+      outR = low_mono + hiR;
+    );
+
+    spl0 = outL * out_lin;
+    spl1 = outR * out_lin;
+  );
+
+  // Cálculo da Correlação de Fase (-1.0 a +1.0)
+  corr_num  = corr_coef * corr_num  + (1 - corr_coef) * (spl0 * spl1);
+  corr_denL = corr_coef * corr_denL + (1 - corr_coef) * (spl0 * spl0);
+  corr_denR = corr_coef * corr_denR + (1 - corr_coef) * (spl1 * spl1);
+  corr_val  = corr_num / max(0.0000001, sqrt(corr_denL * corr_denR));
+  corr_val  = max(-1.0, min(1.0, corr_val));
+
+  // Medidores L/R e Buffer do Goniômetro
+  pkL = 20 * log10(max(0.00001, abs(spl0)));
+  pkR = 20 * log10(max(0.00001, abs(spl1)));
+  pkL > meter_L_db ? meter_L_db = pkL : meter_L_db = meter_L_db * 0.9992 + pkL * 0.0008;
+  pkR > meter_R_db ? meter_R_db = pkR : meter_R_db = meter_R_db * 0.9992 + pkR * 0.0008;
+
+  scope_L[scope_pos] = spl0;
+  scope_R[scope_pos] = spl1;
+  scope_pos += 1;
+  scope_pos >= scope_len ? scope_pos = 0;
+);
+
+update_s1_params();
+
+@slider
+update_s1_params();
+
+@sample
+process_s1_audio();
+@gfx 900 490
+function fill_roundrect(rx, ry, rw, rh, rad) local(r) (
+  r = min(rad, min(rw * 0.5, rh * 0.5));
+  gfx_rect(rx + r, ry, rw - 2*r, rh);
+  gfx_rect(rx, ry + r, rw, rh - 2*r);
+  gfx_circle(rx + r, ry + r, r, 1);
+  gfx_circle(rx + rw - r - 1, ry + r, r, 1);
+  gfx_circle(rx + r, ry + rh - r - 1, r, 1);
+  gfx_circle(rx + rw - r - 1, ry + rh - r - 1, r, 1);
+);
+
+function draw_toggle_btn(bx, by, bw, bh, state, label) local(tw, th) (
+  state ? (
+    gfx_set(0.94, 0.96, 0.98, 1);
+    fill_roundrect(bx, by, bw, bh, 6);
+    gfx_set(0.06, 0.07, 0.09, 1);
+  ) : (
+    gfx_set(0.13, 0.14, 0.18, 1);
+    fill_roundrect(bx, by, bw, bh, 6);
+    gfx_set(0.24, 0.27, 0.33, 1);
+    gfx_roundrect(bx, by, bw, bh, 6, 0);
+    gfx_set(0.62, 0.66, 0.73, 1);
+  );
+  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_measurestr(label, tw, th);
+  gfx_x = bx + (bw - tw) * 0.5;
+  gfx_y = by + (bh - th) * 0.5;
+  gfx_drawstr(label);
+);
+
+function render_s1_scope_and_meters() local(gx, gy, gw, gh, cx, cy, rad, ang_l, ang_r, lx, ly, rx, ry, i, l_v, r_v, sx, sy, px, py, last_px, last_py, cb_x, cb_y, cb_w, cb_h, corr_x, mx, my, mw, mh, lh, rh) (
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(0, 0, gfx_w, gfx_h);
+
+  // Header Bar
+  gfx_set(0.075, 0.082, 0.10, 1);
+  gfx_rect(0, 0, gfx_w, 44);
+  gfx_set(0.16, 0.18, 0.22, 1);
+  gfx_line(0, 44, gfx_w, 44);
+
+  gfx_setfont(1, "Segoe UI", 14, 'b');
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = 18; gfx_y = 13;
+  gfx_drawstr("S1 STEREO IMAGER");
+
+  gfx_setfont(1, "Segoe UI", 11, 0);
+  gfx_set(0.52, 0.56, 0.64, 1);
+  gfx_x = 165; gfx_y = 15;
+  gfx_drawstr("//  by Othon Felipe (OthonMix)  •  @othonmix");
+
+  // Botões de Fase L/R, Swap e Bass Mono no Topo
+  pl_bx = gfx_w - 404;
+  draw_toggle_btn(pl_bx, 10, 46, 24, slider8, "Ø L");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= pl_bx && mouse_x <= pl_bx + 46 && mouse_y >= 10 && mouse_y <= 34 ? (
+    slider8 = !slider8;
+  );
+
+  pr_bx = gfx_w - 350;
+  draw_toggle_btn(pr_bx, 10, 46, 24, slider9, "Ø R");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= pr_bx && mouse_x <= pr_bx + 46 && mouse_y >= 10 && mouse_y <= 34 ? (
+    slider9 = !slider9;
+  );
+
+  sw_bx = gfx_w - 296;
+  draw_toggle_btn(sw_bx, 10, 74, 24, slider10, "SWAP L/R");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= sw_bx && mouse_x <= sw_bx + 74 && mouse_y >= 10 && mouse_y <= 34 ? (
+    slider10 = !slider10;
+  );
+
+  bm_bx = gfx_w - 214;
+  draw_toggle_btn(bm_bx, 10, 96, 24, slider7, slider7 ? "BASS MONO: ON" : "BASS MONO");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= bm_bx && mouse_x <= bm_bx + 96 && mouse_y >= 10 && mouse_y <= 34 ? (
+    slider7 = !slider7; update_s1_params();
+  );
+
+  im_bx = gfx_w - 110;
+  draw_toggle_btn(im_bx, 10, 92, 24, slider6, slider6 ? "IMAGER: ON" : "IMAGER: OFF");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= im_bx && mouse_x <= im_bx + 92 && mouse_y >= 10 && mouse_y <= 34 ? (
+    slider6 = !slider6;
+  );
+
+  // Painel do Goniômetro / Vectorscope (Esquerda)
+  gx = 18; gy = 58; gw = 430; gh = 262;
+  gfx_set(0.075, 0.082, 0.10, 1);
+  fill_roundrect(gx, gy, gw, gh, 8);
+
+  cx = gx + gw * 0.5;
+  cy = gy + gh - 26;
+  rad = gh - 52;
+
+  // Arcos e Eixos de Referência do Campo Estéreo (M, L, R, +S, -S)
+  gfx_set(0.15, 0.17, 0.21, 0.8);
+  gfx_circle(cx, cy, rad, 0);
+  gfx_circle(cx, cy, rad * 0.66, 0);
+  gfx_circle(cx, cy, rad * 0.33, 0);
+
+  // Eixo Central (M - Mono) e Diagonais L / R (-45° e +45°)
+  gfx_line(cx, cy, cx, cy - rad);
+  gfx_line(cx, cy, cx - rad * 0.707, cy - rad * 0.707);
+  gfx_line(cx, cy, cx + rad * 0.707, cy - rad * 0.707);
+  gfx_line(cx - rad, cy, cx + rad, cy);
+
+  // Etiquetas do Campo Estéreo
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.55, 0.60, 0.68, 1);
+  gfx_x = cx - 4; gfx_y = cy - rad - 15; gfx_drawstr("M");
+  gfx_x = cx - rad * 0.707 - 14; gfx_y = cy - rad * 0.707 - 10; gfx_drawstr("L");
+  gfx_x = cx + rad * 0.707 + 6;  gfx_y = cy - rad * 0.707 - 10; gfx_drawstr("R");
+  gfx_x = cx - rad - 18; gfx_y = cy - 6; gfx_drawstr("+S");
+  gfx_x = cx + rad + 5;  gfx_y = cy - 6; gfx_drawstr("-S");
+
+  // Leque Dinâmico mostrando Width, Asymmetry e Rotation em tempo real
+  ang_l = -((pi * 0.25) * min(2.0, slider1)) + (slider2 * pi / 180) * 0.5 + (slider3 * pi / 180);
+  ang_r =  ((pi * 0.25) * min(2.0, slider1)) + (slider2 * pi / 180) * 0.5 + (slider3 * pi / 180);
+  lx = cx + sin(ang_l) * rad;
+  ly = cy - cos(ang_l) * rad;
+  rx = cx + sin(ang_r) * rad;
+  ry = cy - cos(ang_r) * rad;
+
+  gfx_set(0.25, 0.92, 0.78, 0.14);
+  gfx_triangle(cx, cy, lx, ly, rx, ry);
+  gfx_set(0.25, 0.92, 0.78, 0.65);
+  gfx_line(cx, cy, lx, ly);
+  gfx_line(cx, cy, rx, ry);
+
+  // Nuvem Lissajous do Áudio em Tempo Real
+  i = 0;
+  loop(scope_len,
+    l_v = scope_L[i];
+    r_v = scope_R[i];
+    // Projeção M/S no semicírculo superior
+    sx = (l_v - r_v) * 0.707;
+    sy = abs(l_v + r_v) * 0.707;
+    px = max(gx + 10, min(gx + gw - 10, cx + sx * rad * 0.85));
+    py = max(gy + 10, min(cy, cy - sy * rad * 0.85));
+
+    i > 0 ? (
+      gfx_set(0.32, 0.78, 0.98, 0.42);
+      gfx_line(last_px, last_py, px, py);
+    );
+    last_px = px; last_py = py;
+    i += 1;
+  );
+
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(gx, gy, gw, gh, 8, 0);
+
+  // Painel Central: Medidor de Correlação de Fase + Info Estéreo
+  cb_x = gx + gw + 14; cb_y = gy; cb_w = 278; cb_h = gh;
+  gfx_set(0.075, 0.082, 0.10, 1);
+  fill_roundrect(cb_x, cb_y, cb_w, cb_h, 8);
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(cb_x, cb_y, cb_w, cb_h, 8, 0);
+
+  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_set(0.92, 0.94, 0.98, 1);
+  gfx_x = cb_x + 16; gfx_y = cb_y + 14;
+  gfx_drawstr("PHASE CORRELATION METER");
+
+  // Barra Horizontal (-1.0 a +1.0)
+  gfx_set(0.13, 0.15, 0.19, 1);
+  fill_roundrect(cb_x + 16, cb_y + 42, cb_w - 32, 18, 5);
+  gfx_set(0.28, 0.32, 0.38, 1);
+  gfx_line(cb_x + cb_w * 0.5, cb_y + 39, cb_x + cb_w * 0.5, cb_y + 63);
+
+  corr_x = cb_x + 16 + ((corr_val + 1.0) * 0.5) * (cb_w - 32);
+  corr_val >= 0.2 ? gfx_set(0.25, 0.92, 0.78, 1) : corr_val >= -0.2 ? gfx_set(0.95, 0.75, 0.24, 1) : gfx_set(0.94, 0.36, 0.36, 1);
+  fill_roundrect(corr_x - 5, cb_y + 40, 10, 22, 4);
+
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.94, 0.45, 0.45, 1); gfx_x = cb_x + 16; gfx_y = cb_y + 66; gfx_drawstr("-1 (OUT)");
+  gfx_set(0.55, 0.60, 0.68, 1); gfx_x = cb_x + cb_w * 0.5 - 4; gfx_y = cb_y + 66; gfx_drawstr("0");
+  gfx_set(0.25, 0.92, 0.78, 1); gfx_x = cb_x + cb_w - 58; gfx_y = cb_y + 66; gfx_drawstr("+1 (IN)");
+
+  // Leituras Digitais de Width e Correlação
+  gfx_set(0.11, 0.12, 0.15, 1);
+  fill_roundrect(cb_x + 16, cb_y + 94, cb_w - 32, 68, 6);
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.55, 0.60, 0.68, 1);
+  gfx_x = cb_x + 26; gfx_y = cb_y + 102; gfx_drawstr("STEREO SPREAD / WIDTH");
+  gfx_setfont(1, "Segoe UI", 22, 'b');
+  gfx_set(0.25, 0.92, 0.78, 1);
+  gfx_x = cb_x + 26; gfx_y = cb_y + 124;
+  gfx_drawnumber(slider1 * 100, 0); gfx_drawstr("%  ("); gfx_drawnumber(slider1, 2); gfx_drawstr("x)");
+
+  gfx_set(0.11, 0.12, 0.15, 1);
+  fill_roundrect(cb_x + 16, cb_y + 174, cb_w - 32, 72, 6);
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.55, 0.60, 0.68, 1);
+  gfx_x = cb_x + 26; gfx_y = cb_y + 184; gfx_drawstr("Dica S1: Ative BASS MONO para manter");
+  gfx_x = cb_x + 26; gfx_y = cb_y + 200; gfx_drawstr("bumbo e baixo centralizados no PA ao");
+  gfx_x = cb_x + 26; gfx_y = cb_y + 216; gfx_drawstr("abrir guitarras, pads ou overheads.");
+
+  // Painel de Medidores L e R à Direita
+  mx = cb_x + cb_w + 14; my = gy; mw = gfx_w - mx - 18; mh = gh;
+  gfx_set(0.075, 0.082, 0.10, 1);
+  fill_roundrect(mx, my, mw, mh, 8);
+  gfx_set(0.17, 0.19, 0.24, 1);
+  gfx_roundrect(mx, my, mw, mh, 8, 0);
+
+  gfx_set(0.13, 0.15, 0.19, 1);
+  fill_roundrect(mx + 22, my + 28, 28, mh - 50, 4);
+  lh = max(0, min(mh - 50, ((meter_L_db + 48) / 48) * (mh - 50)));
+  gfx_set(0.32, 0.72, 0.96, 0.9);
+  gfx_rect(mx + 22, my + mh - 22 - lh, 28, lh);
+
+  gfx_set(0.13, 0.15, 0.19, 1);
+  fill_roundrect(mx + 70, my + 28, 28, mh - 50, 4);
+  rh = max(0, min(mh - 50, ((meter_R_db + 48) / 48) * (mh - 50)));
+  gfx_set(0.25, 0.90, 0.74, 0.9);
+  gfx_rect(mx + 70, my + mh - 22 - rh, 28, rh);
+
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.65, 0.70, 0.78, 1);
+  gfx_x = mx + 32; gfx_y = my + 10; gfx_drawstr("L");
+  gfx_set(0.25, 0.90, 0.74, 1);
+  gfx_x = mx + 80; gfx_y = my + 10; gfx_drawstr("R");
+);
+function draw_s1_card(cx, cy, cw, ch, idx, title, val_norm, bipolar, accent_r, accent_g, accent_b) local(bar_x, bar_y, bar_w, bar_h, fill_w, mid_x, knob_x) (
+  gfx_set(0.085, 0.092, 0.112, 1);
+  fill_roundrect(cx, cy, cw, ch, 8);
+
+  drag_ctrl == idx ? (
+    gfx_set(accent_r, accent_g, accent_b, 0.8);
+  ) : (
+    gfx_set(0.18, 0.20, 0.25, 1);
+  );
+  gfx_roundrect(cx, cy, cw, ch, 8, 0);
+
+  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_set(0.58, 0.62, 0.70, 1);
+  gfx_x = cx + 12; gfx_y = cy + 12;
+  gfx_drawstr(title);
+
+  gfx_setfont(1, "Segoe UI", 18, 'b');
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = cx + 12; gfx_y = cy + 36;
+  idx == 0 ? ( gfx_drawnumber(slider1, 2); gfx_drawstr("x"); ) :
+  idx == 1 ? ( slider2 > 0 ? gfx_drawstr("+"); gfx_drawnumber(slider2, 1); gfx_drawstr(" deg"); ) :
+  idx == 2 ? ( slider3 > 0 ? gfx_drawstr("+"); gfx_drawnumber(slider3, 1); gfx_drawstr(" deg"); ) :
+  idx == 3 ? ( gfx_drawnumber(slider4, 0); gfx_drawstr(" Hz"); ) :
+             ( slider5 > 0 ? gfx_drawstr("+"); gfx_drawnumber(slider5, 1); gfx_drawstr(" dB"); );
+
+  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_set(0.48, 0.52, 0.60, 1);
+  gfx_x = cx + 12; gfx_y = cy + 66;
+  idx == 0 ? gfx_drawstr("Abertura Mid/Side (0 = Mono)") :
+  idx == 1 ? gfx_drawstr("Inclinacao assimetrica do centro") :
+  idx == 2 ? gfx_drawstr("Rotacao angular do palco L/R") :
+  idx == 3 ? gfx_drawstr("Corte de centralizacao de graves") :
+             gfx_drawstr("Nivel de saida final");
+
+  bar_x = cx + 12; bar_y = cy + ch - 22; bar_w = cw - 24; bar_h = 8;
+  gfx_set(0.14, 0.16, 0.20, 1);
+  fill_roundrect(bar_x, bar_y, bar_w, bar_h, 4);
+
+  bipolar ? (
+    mid_x = bar_x + bar_w * 0.5;
+    knob_x = bar_x + val_norm * bar_w;
+    gfx_set(accent_r, accent_g, accent_b, 0.9);
+    gfx_rect(min(mid_x, knob_x), bar_y, max(3, abs(knob_x - mid_x)), bar_h);
+    gfx_set(0.95, 0.96, 0.98, 1);
+    gfx_circle(mid_x, bar_y + 4, 2, 1);
+  ) : (
+    fill_w = max(4, min(bar_w, val_norm * bar_w));
+    gfx_set(accent_r, accent_g, accent_b, 0.9);
+    fill_roundrect(bar_x, bar_y, fill_w, bar_h, 4);
+  );
+
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= cx && mouse_x <= cx + cw && mouse_y >= cy && mouse_y <= cy + ch ? (
+    drag_ctrl = idx;
+    drag_start_y = mouse_y;
+    drag_start_norm = val_norm;
+
+    (time_precise() - last_click_time < 0.28) && (last_click_ctrl == idx) ? (
+      idx == 0 ? slider1 = 1.00 :
+      idx == 1 ? slider2 = 0.0 :
+      idx == 2 ? slider3 = 0.0 :
+      idx == 3 ? slider4 = 100 :
+                 slider5 = 0.0;
+      update_s1_params();
+    );
+    last_click_time = time_precise();
+    last_click_ctrl = idx;
+  );
+);
+
+function render_s1_controls() local(card_y, card_h, col_w, n0, n1, n2, n3, n4, delta_n, cur_n) (
+  card_y = 336; card_h = gfx_h - card_y - 16;
+  col_w = (gfx_w - 36) / 5;
+
+  n0 = slider1 / 2.50;
+  n1 = (slider2 + 45.0) / 90.0;
+  n2 = (slider3 + 45.0) / 90.0;
+  n3 = (slider4 - 20) / 280.0;
+  n4 = (slider5 + 12.0) / 24.0;
+
+  draw_s1_card(18 + 0*col_w, card_y, col_w - 8, card_h, 0, "STEREO WIDTH",   n0, 0, 0.25, 0.92, 0.78);
+  draw_s1_card(18 + 1*col_w, card_y, col_w - 8, card_h, 1, "ASYMMETRY",      n1, 1, 0.95, 0.62, 0.24);
+  draw_s1_card(18 + 2*col_w, card_y, col_w - 8, card_h, 2, "ROTATION",       n2, 1, 0.76, 0.48, 0.96);
+  draw_s1_card(18 + 3*col_w, card_y, col_w - 8, card_h, 3, "BASS MONO FREQ", n3, 0, 0.32, 0.72, 0.96);
+  draw_s1_card(18 + 4*col_w, card_y, col_w - 8, card_h, 4, "OUTPUT GAIN",    n4, 1, 0.94, 0.36, 0.36);
+
+  !(mouse_cap & 1) ? drag_ctrl = -1;
+
+  (drag_ctrl >= 0 && drag_ctrl <= 4) ? (
+    delta_n = (drag_start_y - mouse_y) / 140;
+    cur_n = max(0, min(1, drag_start_norm + delta_n));
+
+    drag_ctrl == 0 ? ( slider1 = cur_n * 2.50; abs(slider1 - 1.0) < 0.03 ? slider1 = 1.0; ) :
+    drag_ctrl == 1 ? ( slider2 = -45.0 + cur_n * 90.0; abs(slider2) < 1.2 ? slider2 = 0.0; ) :
+    drag_ctrl == 2 ? ( slider3 = -45.0 + cur_n * 90.0; abs(slider3) < 1.2 ? slider3 = 0.0; ) :
+    drag_ctrl == 3 ? ( slider4 = 20 + cur_n * 280.0; slider7 = 1; ) :
+                     ( slider5 = -12.0 + cur_n * 24.0; abs(slider5) < 0.2 ? slider5 = 0.0; );
+    update_s1_params();
+  );
+);
+
+render_s1_scope_and_meters();
+render_s1_controls();
+
+last_cap = mouse_cap;
+
