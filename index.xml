@@ -46,5 +46,10 @@
      <source main="main">https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Stereo%20Imager%20%5BOthonMix%5D</source>
    </version>
  </reapack>
+    <reapack name="Analog Fusion [OthonMix].jsfx" type="effect" desc="Analog Fusion [OthonMix]">
+      <version name="1.0" author="Othon Felipe (OthonMix)">
+        <source main="main">https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Analog%20Fusion%20%5BOthonMix%5D</source>
+      </version>
+    </reapack>
   </category>
 </index>
