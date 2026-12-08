@@ -3,42 +3,42 @@
   <category name="OthonMix Suite">
     <reapack name="7-Band EQ [OthonMix].jsfx" type="effect" desc="7-Band EQ [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
-        <source main="main">https://githubusercontent.com</source>
+        <source main="main">https://raw.https://githubusercontent.com7-Band%20EQ%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="GEQ 31-Band [OthonMix].jsfx" type="effect" desc="GEQ 31-Band [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
-        <source main="main">https://githubusercontent.com</source>
+        <source main="main">https://raw.https://githubusercontent.comGEQ%2031-Band%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Dynamics Gate [OthonMix].jsfx" type="effect" desc="Dynamics Gate [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
-        <source main="main">https://githubusercontent.com</source>
+        <source main="main">https://raw.https://githubusercontent.comDynamics%20Gate%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Dynamics Compressor [OthonMix].jsfx" type="effect" desc="Dynamics Compressor [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
-        <source main="main">https://githubusercontent.com</source>
+        <source main="main">https://raw.https://githubusercontent.comDynamics%20Compressor%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Multiband Compressor [OthonMix].jsfx" type="effect" desc="Multiband Compressor [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
-        <source main="main">https://githubusercontent.com</source>
+        <source main="main">https://raw.https://githubusercontent.comMultiband%20Compressor%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Brickwall Compressor [OthonMix].jsfx" type="effect" desc="Brickwall Compressor [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
-        <source main="main">https://githubusercontent.com</source>
+        <source main="main">https://raw.https://githubusercontent.comBrickwall%20Compressor%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Master Limiter [OthonMix].jsfx" type="effect" desc="Master Limiter [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
-        <source main="main">https://githubusercontent.com</source>
+        <source main="main">https://raw.https://githubusercontent.comMaster%20Limiter%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Drum Shaper [OthonMix].jsfx" type="effect" desc="Drum Shaper [OthonMix]">
       <version name="1.0" author="Othon Felipe (OthonMix)">
-        <source main="main">https://githubusercontent.com</source>
+        <source main="main">https://raw.https://githubusercontent.comDrum%20Shaper%20%5BOthonMix%5D</source>
       </version>
     </reapack>
   </category>
