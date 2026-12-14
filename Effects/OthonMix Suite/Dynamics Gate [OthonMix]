@@ -50,11 +50,12 @@ loop(buf_size,
   i += 1;
 );
 
-gr_hist = 51000;
-gr_hist_size = 512;
+gr_hist = 10000;
+gr_hist_len = 512;
 gr_hist_pos = 0;
+gr_block_min = 0;
 i = 0;
-loop(gr_hist_size,
+loop(gr_hist_len,
   gr_hist[i] = 0;
   i += 1;
 );
@@ -633,9 +634,11 @@ lookahead_samples > 0 ? (
   spl1 = gate_buf[read_pos * 2 + 1];
 );
 process_gate_audio();
-gr_hist[gr_hist_pos] = gr_db;
-gr_hist_pos += 1;
-gr_hist_pos >= gr_hist_size ? gr_hist_pos = 0;
+gr_block_min = min(gr_block_min, gr_db);
+@block
+gr_hist[gr_hist_pos] = gr_block_min;
+gr_hist_pos = (gr_hist_pos + 1) % gr_hist_len;
+gr_block_min = 0;
 @gfx 900 490
 
 render_gate_graph_and_meters();
