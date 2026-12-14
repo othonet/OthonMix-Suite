@@ -1,5 +1,7 @@
 desc:Dynamics Gate [OthonMix]
-//author: Othon Felipe (OthonMix) - @othonmix
+// @version 2.1.0
+// @author Othon Felipe (OthonMix) - @othonmix
+// @changelog Implementação de Lookahead com PDC automático, Hysterese duplo / Close Threshold separado (anti-chattering) e Histórico Visual de Redução de Ganho (GR History) com buffer circular de 512 pontos e rastreamento de atenuação por bloco.
 
 slider1:-32<-60,0,0.1>-Threshold (dB)
 slider2:-80<-80,0,0.5>-Range (dB)

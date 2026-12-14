@@ -12,7 +12,7 @@
       </version>
     </reapack>
     <reapack name="Dynamics Gate [OthonMix].jsfx" type="effect" desc="Dynamics Gate [OthonMix]">
-      <version name="2.0" author="Othon Felipe (OthonMix)">
+      <version name="2.1.0" author="Othon Felipe (OthonMix)">
         <source main="main">https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Dynamics%20Gate%20%5BOthonMix%5D</source>
       </version>
     </reapack>
