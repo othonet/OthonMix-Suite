@@ -63,6 +63,36 @@ drag_ctrl = -1;
 last_click_time = 0;
 last_click_ctrl = -1;
 
+function calc_static_transfer(in_lvl) local(diff, exp_gr) (
+  in_lvl >= thresh_db ? (
+    in_lvl;
+  ) : (
+    diff = thresh_db - in_lvl;
+    exp_gr = diff * max(0.2, ratio_val - 1);
+    exp_gr = min(abs(range_db), exp_gr);
+    in_lvl - exp_gr;
+  );
+);
+
+function update_gate_params() local(w_hp, w_lp) (
+  thresh_db = slider1;
+  close_thresh_db = min(slider13, slider1);
+  range_db  = slider2;
+  ratio_val = slider3;
+  
+  att_coef  = exp(-1 / max(1, (slider4 * 0.001) * srate));
+  hold_samps = floor((slider5 * 0.001) * srate);
+  rel_coef  = exp(-1 / max(1, (slider6 * 0.001) * srate));
+
+  w_hp = 2 * pi * max(20, min(srate * 0.45, slider9)) / srate;
+  sc_hp_a = exp(-w_hp);
+  sc_hp_b = (1 + sc_hp_a) * 0.5;
+
+  w_lp = 2 * pi * max(100, min(srate * 0.45, slider10)) / srate;
+  sc_lp_a = exp(-w_lp);
+  sc_lp_b = 1 - sc_lp_a;
+);
+
 function fill_roundrect(rx, ry, rw, rh, rad) local(r) (
   r = min(rad, min(rw * 0.5, rh * 0.5));
   gfx_rect(rx + r, ry, rw - 2*r, rh);
@@ -85,7 +115,7 @@ function draw_toggle_btn(bx, by, bw, bh, state, label) local(tw, th) (
     gfx_roundrect(bx, by, bw, bh, 6, 0);
     gfx_set(0.62, 0.66, 0.73, 1);
   );
-  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_setfont(1, "Segoe UI", 12, 'b');
   gfx_measurestr(label, tw, th);
   gfx_x = bx + (bw - tw) * 0.5;
   gfx_y = by + (bh - th) * 0.5;
@@ -101,7 +131,7 @@ function render_gate_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
   gfx_set(0.16, 0.18, 0.22, 1);
   gfx_line(0, 44, gfx_w, 44);
 
-  gfx_setfont(1, "Segoe UI", 14, 'b');
+  gfx_setfont(1, "Segoe UI", 17, 'b');
   gfx_set(0.95, 0.96, 0.98, 1);
   gfx_x = 18; gfx_y = 13;
   gfx_drawstr("DYNAMICS GATE - OTHONMIX");
@@ -129,7 +159,7 @@ function render_gate_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
   fill_roundrect(gx, gy, gw, gh, 8);
 
   // Grade completa (-80 a 0 dB)
-  gfx_setfont(1, "Segoe UI", 9, 0);
+  gfx_setfont(1, "Segoe UI", 13, 0);
   i = 0;
   loop(9,
     v_db = -80 + i * 10;
@@ -174,7 +204,7 @@ function render_gate_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
   );
 
   // GR History - forma de onda temporal da redução de ganho
-  gfx_setfont(1, "Segoe UI", 9, 0);
+  gfx_setfont(1, "Segoe UI", 13, 0);
   gfx_set(0.94, 0.84, 0.26, 0.7);
   gfx_x = gx + 6; gfx_y = gy + 6;
   gfx_drawstr("GR HISTORY");
@@ -262,7 +292,7 @@ function render_gate_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
   gfx_set(0.25, 0.90, 0.74, 0.9);
   gfx_rect(mx + 96, my + mh - 28 - out_h, 22, out_h);
 
-  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_setfont(1, "Segoe UI", 13, 'b');
   gfx_set(0.65, 0.70, 0.78, 1);
   gfx_x = mx + 22; gfx_y = my + 10; gfx_drawstr("IN");
   gfx_set(0.94, 0.45, 0.45, 1);
@@ -299,12 +329,12 @@ function draw_ctrl_card(cx, cy, cw, ch, idx, title, val_norm, accent_r, accent_g
   );
   gfx_roundrect(cx, cy, cw, ch, 8, 0);
 
-  gfx_setfont(1, "Segoe UI", 10, 'b');
+  gfx_setfont(1, "Segoe UI", 13, 'b');
   gfx_set(0.58, 0.62, 0.70, 1);
   gfx_x = cx + 12; gfx_y = cy + 10;
   gfx_drawstr(title);
 
-  gfx_setfont(1, "Segoe UI", 16, 'b');
+  gfx_setfont(1, "Segoe UI", 15, 'b');
   gfx_set(0.95, 0.96, 0.98, 1);
   gfx_x = cx + 12; gfx_y = cy + 32;
   idx == 0 ? ( gfx_drawnumber(slider1, 1); gfx_drawstr(" dB"); ) :
@@ -348,18 +378,18 @@ function render_gate_controls() local(sc_x, sc_y, sc_w, sc_h, hp_norm, lp_norm, 
   gfx_set(0.17, 0.19, 0.24, 1);
   gfx_roundrect(sc_x, sc_y, sc_w, sc_h, 8, 0);
 
-  gfx_setfont(1, "Segoe UI", 12, 'b');
+  gfx_setfont(1, "Segoe UI", 13, 'b');
   gfx_set(0.92, 0.94, 0.98, 1);
   gfx_x = sc_x + 16; gfx_y = sc_y + 14;
   gfx_drawstr("SIDECHAIN KEY FILTER");
 
-  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_setfont(1, "Segoe UI", 12, 0);
   gfx_set(0.50, 0.54, 0.62, 1);
   gfx_x = sc_x + 16; gfx_y = sc_y + 34;
   gfx_drawstr("Isola a frequencia de disparo do Gate");
 
   hp_norm = log(slider9 / 20) / log(250);
-  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_setfont(1, "Segoe UI", 13, 'b');
   gfx_set(0.75, 0.78, 0.85, 1);
   gfx_x = sc_x + 16; gfx_y = sc_y + 68;
   gfx_drawstr("KEY HPF (Corte Grave):  ");
@@ -382,7 +412,7 @@ function render_gate_controls() local(sc_x, sc_y, sc_w, sc_h, hp_norm, lp_norm, 
   );
 
   lp_norm = log(slider10 / 200) / log(100);
-  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_setfont(1, "Segoe UI", 13, 'b');
   gfx_set(0.75, 0.78, 0.85, 1);
   gfx_x = sc_x + 16; gfx_y = sc_y + 128;
   gfx_drawstr("KEY LPF (Corte Agudo):  ");
@@ -406,7 +436,7 @@ function render_gate_controls() local(sc_x, sc_y, sc_w, sc_h, hp_norm, lp_norm, 
 
   gfx_set(0.11, 0.12, 0.15, 1);
   fill_roundrect(sc_x + 16, sc_y + 184, sc_w - 32, 58, 6);
-  gfx_setfont(1, "Segoe UI", 10, 0);
+  gfx_setfont(1, "Segoe UI", 12, 0);
   gfx_set(0.55, 0.60, 0.68, 1);
   gfx_x = sc_x + 24; gfx_y = sc_y + 194;
   gfx_drawstr("Dica VENUE: Arraste qualquer cartao abaixo");
@@ -414,7 +444,7 @@ function render_gate_controls() local(sc_x, sc_y, sc_w, sc_h, hp_norm, lp_norm, 
   gfx_drawstr("para cima/baixo ou clique duplo para resetar.");
 
   // Controle LOOKAHEAD
-  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_setfont(1, "Segoe UI", 13, 'b');
   gfx_set(0.75, 0.78, 0.85, 1);
   gfx_x = sc_x + 16; gfx_y = sc_y + 230;
   gfx_drawstr("LOOKAHEAD:  ");
@@ -437,7 +467,7 @@ function render_gate_controls() local(sc_x, sc_y, sc_w, sc_h, hp_norm, lp_norm, 
   );
 
   // Controle CLOSE THRESH (hysterese)
-  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_setfont(1, "Segoe UI", 13, 'b');
   gfx_set(0.75, 0.78, 0.85, 1);
   gfx_x = sc_x + 16; gfx_y = sc_y + 276;
   gfx_drawstr("CLOSE THRESH:  ");
@@ -496,17 +526,6 @@ function render_gate_controls() local(sc_x, sc_y, sc_w, sc_h, hp_norm, lp_norm, 
     slider13 = -60 + cur_n * 60;
     slider13 > slider1 ? ( slider13 = slider1; );
     update_gate_params();
-  );
-);
-
-function calc_static_transfer(in_lvl) local(diff, exp_gr) (
-  in_lvl >= thresh_db ? (
-    in_lvl;
-  ) : (
-    diff = thresh_db - in_lvl;
-    exp_gr = diff * max(0.2, ratio_val - 1);
-    exp_gr = min(abs(range_db), exp_gr);
-    in_lvl - exp_gr;
   );
 );
 
@@ -590,25 +609,6 @@ function process_gate_audio() local(inL, inR, keyL, keyR, hpL, hpR, det_lin, det
 
   ball_in_db = ball_in_db * 0.996 + max(-80, det_db) * 0.004;
   ball_out_db = calc_static_transfer(ball_in_db);
-);
-
-function update_gate_params() local(w_hp, w_lp) (
-  thresh_db = slider1;
-  close_thresh_db = min(slider13, slider1);
-  range_db  = slider2;
-  ratio_val = slider3;
-  
-  att_coef  = exp(-1 / max(1, (slider4 * 0.001) * srate));
-  hold_samps = floor((slider5 * 0.001) * srate);
-  rel_coef  = exp(-1 / max(1, (slider6 * 0.001) * srate));
-
-  w_hp = 2 * pi * max(20, min(srate * 0.45, slider9)) / srate;
-  sc_hp_a = exp(-w_hp);
-  sc_hp_b = (1 + sc_hp_a) * 0.5;
-
-  w_lp = 2 * pi * max(100, min(srate * 0.45, slider10)) / srate;
-  sc_lp_a = exp(-w_lp);
-  sc_lp_b = 1 - sc_lp_a;
 );
 
 update_gate_params();
