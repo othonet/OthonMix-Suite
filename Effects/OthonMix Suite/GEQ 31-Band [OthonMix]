@@ -6,6 +6,7 @@ slider2:1<0,1,1{±6 dB,±12 dB}>-Fader Range
 slider3:1<0,1,1{Off,On}>-EQ Active
 slider4:1<0,1,1{Off,On}>-RTA Active
 slider5:0<0,1,1{Q Prop,Q Const}>-Q Mode
+slider6:0<0,1,1{Off,On}>-RTA Peak Hold
 
 slider10:0<-12,12,0.1>-20 Hz
 slider11:0<-12,12,0.1>-25 Hz
@@ -57,6 +58,7 @@ rta_in     = 100000;
 rta_fft    = 110000;
 rta_win    = 120000;
 rta_smooth = 130000;
+rta_hold   = 140000;
 rta_pos    = 0;
 
 hover_band = -1;
@@ -77,6 +79,7 @@ function init_rta_buffers() local(k) (
     rta_in[k] = 0;
     rta_win[k] = 0.5 * (1 - cos(2 * pi * k / (fft_size - 1)));
     rta_smooth[k] = -120;
+    rta_hold[k] = -120;
     k += 1;
   );
 );
@@ -131,11 +134,16 @@ function update_geq() local(j, g_scale, g_val) (
   );
 );
 
-function reset_all_flat() local(j) (
+function reset_all_flat() local(j, k) (
   j = 0;
   loop(31,
     slider(10 + j) = 0;
     j += 1;
+  );
+  k = 0;
+  loop(fft_size,
+    rta_hold[k] = -120;
+    k += 1;
   );
   update_geq();
 );
@@ -189,7 +197,7 @@ function x_to_freq_geq(x) (
   20 * (1000 ^ max(0, min(1, (x - (gx + fader_w * 0.5)) / (gw - fader_w))));
 );
 
-function render_rta_bg() local(idx, rp, half_fft, bin, re, im, mag, db_rta, px, f_cur, bin_f, b0, frac, db_val, ry, last_ry) (
+function render_rta_bg() local(idx, rp, half_fft, bin, re, im, mag, db_rta, px, f_cur, bin_f, b0, frac, db_val, ry, last_ry, db_hold, last_ry_hold) (
   idx = 0; rp = rta_pos;
   loop(fft_size,
     rta_fft[idx * 2] = rta_in[rp] * rta_win[idx];
@@ -210,6 +218,7 @@ function render_rta_bg() local(idx, rp, half_fft, bin, re, im, mag, db_rta, px, 
     ) : (
       rta_smooth[bin] = rta_smooth[bin] * 0.86 + db_rta * 0.14;
     );
+    slider6 == 1 ? ( rta_hold[bin] = max(rta_hold[bin], db_rta); );
     bin += 1;
   );
 
@@ -232,9 +241,31 @@ function render_rta_bg() local(idx, rp, half_fft, bin, re, im, mag, db_rta, px, 
     last_ry = ry;
     px += 2;
   );
+
+  // Peak Hold line
+  slider6 == 1 ? (
+    px = 4;
+    while (px <= gw - 4) (
+      f_cur = x_to_freq_geq(gx + px);
+      bin_f = f_cur * fft_size / srate;
+      b0 = max(1, min(half_fft - 2, floor(bin_f)));
+      frac = bin_f - b0;
+      db_hold = rta_hold[b0] * (1 - frac) + rta_hold[b0 + 1] * frac;
+      ry = track_bot - max(0, min(track_h, ((db_hold + 84) / 84) * track_h));
+      
+      gfx_set(0.94, 0.96, 0.98, 0.6);
+      gfx_line(gx + px, track_bot, gx + px, ry);
+      px > 4 ? (
+        gfx_set(0.94, 0.96, 0.98, 0.9);
+        gfx_line(gx + px - 2, last_ry_hold, gx + px, ry);
+      );
+      last_ry_hold = ry;
+      px += 2;
+    );
+  );
 );
 
-function render_faders_ui() local(max_db, g_step, db_mark, y_pos, px, f_cur, w_cur, mag_tot, st, db_tot, cy, last_cy, norm_y, k, fx_left, fx_mid, val_norm, fy_knob, y_top_bar, y_bot_bar, cap_w, cap_h, f_iso, f_hov, db_hov) (
+function render_faders_ui() local(max_db, g_step, db_mark, y_pos, px, f_cur, w_cur, mag_tot, st, db_tot, cy, last_cy, norm_y, k, fx_left, fx_mid, val_norm, fy_knob, y_top_bar, y_bot_bar, cap_w, cap_h, f_iso, f_hov, db_hov, last_eq_cy) (
   max_db = slider2 == 0 ? 6 : 12;
   gfx_setfont(1, "Segoe UI", 13, 0);
   g_step = -2;
@@ -266,6 +297,27 @@ function render_faders_ui() local(max_db, g_step, db_mark, y_pos, px, f_cur, w_c
       gfx_line(gx + px - 2, last_cy, gx + px, cy);
     );
     last_cy = cy;
+    px += 2;
+  );
+
+  // EQ Curve overlay (yellow)
+  px = 4;
+  while (px <= gw - 4) (
+    f_cur = x_to_freq_geq(gx + px);
+    w_cur = 2 * pi * f_cur / srate;
+    mag_tot = 1;
+    st = 0;
+    loop(31,
+      mag_tot *= mag_biquad(st, w_cur);
+      st += 1;
+    );
+    db_tot = 20 * log10(max(0.000000000001, mag_tot));
+    cy = max(track_top, min(track_bot, track_mid - (db_tot / max_db) * (track_h * 0.5)));
+    px > 4 ? (
+      gfx_set(0.96, 0.92, 0.30, 0.9);
+      gfx_line(gx + px - 2, last_eq_cy, gx + px, cy);
+    );
+    last_eq_cy = cy;
     px += 2;
   );
 
@@ -454,6 +506,13 @@ eq_bx = gfx_w - 96;
 draw_toggle_btn(eq_bx, 10, 78, 24, slider3, slider3 ? "EQ: ON" : "EQ: OFF");
 (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= eq_bx && mouse_x <= eq_bx + 78 && mouse_y >= 10 && mouse_y <= 34 ? (
   slider3 = !slider3;
+);
+
+// Botão PEAK HOLD
+ph_bx = gfx_w - 96 - 96;
+draw_toggle_btn(ph_bx, 10, 86, 24, slider6, slider6 ? "PEAK HOLD" : "PEAK HOLD");
+(mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ph_bx && mouse_x <= ph_bx + 86 && mouse_y >= 10 && mouse_y <= 34 ? (
+  slider6 = !slider6;
 );
 
 gx = 46; gy = 58; gw = gfx_w - 64; gh = gfx_h - 102;
