@@ -50,6 +50,15 @@ loop(buf_size,
   i += 1;
 );
 
+gr_hist = 51000;
+gr_hist_size = 512;
+gr_hist_pos = 0;
+i = 0;
+loop(gr_hist_size,
+  gr_hist[i] = 0;
+  i += 1;
+);
+
 drag_ctrl = -1;
 last_click_time = 0;
 last_click_ctrl = -1;
@@ -162,6 +171,32 @@ function render_gate_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
     );
     last_px = px; last_py = py;
     i += 1;
+  );
+
+  // GR History - forma de onda temporal da redução de ganho
+  gfx_setfont(1, "Segoe UI", 9, 0);
+  gfx_set(0.94, 0.84, 0.26, 0.7);
+  gfx_x = gx + 6; gfx_y = gy + 6;
+  gfx_drawstr("GR HISTORY");
+
+  // Linha de referencia 0 dB no topo
+  gfx_set(0.24, 0.27, 0.34, 0.5);
+  gfx_line(gx + 4, gy + gh * 0.5, gx + gw - 4, gy + gh * 0.5);
+
+  idx = 0;
+  last_hx = -1; last_hy = -1;
+  loop(gr_hist_size,
+    p = gr_hist_pos - idx;
+    p < 0 ? p = p + gr_hist_size;
+    h_db = gr_hist[p];
+    hx = gx + (idx / (gr_hist_size - 1)) * gw;
+    hy = gy + gh - (h_db / 80) * gh * 0.5;
+    idx > 0 ? (
+      gfx_set(0.94, 0.6, 0.2, 0.85);
+      gfx_line(last_hx, last_hy, hx, hy);
+    );
+    last_hx = hx; last_hy = hy;
+    idx += 1;
   );
 
   // Nó arrastável do Threshold
@@ -598,6 +633,9 @@ lookahead_samples > 0 ? (
   spl1 = gate_buf[read_pos * 2 + 1];
 );
 process_gate_audio();
+gr_hist[gr_hist_pos] = gr_db;
+gr_hist_pos += 1;
+gr_hist_pos >= gr_hist_size ? gr_hist_pos = 0;
 @gfx 900 490
 
 render_gate_graph_and_meters();
