@@ -7,7 +7,7 @@
       </version>
     </reapack>
     <reapack name="GEQ 31-Band [OthonMix].jsfx" type="effect" desc="GEQ 31-Band [OthonMix]">
-      <version name="2.0" author="Othon Felipe (OthonMix)">
+      <version name="2.1.0" author="Othon Felipe (OthonMix)">
         <source main="main">https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/GEQ%2031-Band%20%5BOthonMix%5D</source>
       </version>
     </reapack>
