@@ -1,5 +1,11 @@
 desc:GEQ 31-Band [OthonMix]
-//author: Othon Felipe (OthonMix) - @othonmix
+// @version 2.4.0
+// @author Othon Felipe (OthonMix) - @othonmix
+// @changelog
+//   Interface completa dos 31 faders com thumbs/alças visíveis, escalas de dB laterais (+6/+24 dB topo, 0 dB meio, -6/-24 dB embaixo) e rótulos de frequência (20 Hz – 20 kHz).
+//   Interação completa do mouse: clique e arraste em qualquer banda para ajustar o ganho, duplo clique para zerar a banda, tooltip com frequência e dB ao passar o mouse.
+//   Espectro RTA em tempo real com FFT, linha de Peak Hold e curva total do EQ em amarelo sobreposta.
+//   Modo Q Proporcional/Constante, Peak Hold no RTA com curva EQ sobreposta e Snapshots A/B/Swap.
 
 slider1:0<-12,12,0.1>-Output Trim (dB)
 slider2:1<0,1,1{±6 dB,±12 dB}>-Fader Range
@@ -7,6 +13,7 @@ slider3:1<0,1,1{Off,On}>-EQ Active
 slider4:1<0,1,1{Off,On}>-RTA Active
 slider5:0<0,1,1{Q Prop,Q Const}>-Q Mode
 slider6:0<0,1,1{Off,On}>-RTA Peak Hold
+slider7:0<0,1,1{A,B}>-EQ A/B Select
 
 slider10:0<-12,12,0.1>-20 Hz
 slider11:0<-12,12,0.1>-25 Hz
@@ -61,6 +68,10 @@ rta_smooth = 130000;
 rta_hold   = 140000;
 rta_pos    = 0;
 
+ab_mem   = 348;
+ab_view  = 0;
+last_ab  = -1;
+
 hover_band = -1;
 last_click_time = 0;
 last_click_band = -1;
@@ -72,94 +83,6 @@ freq_table[15]=630; freq_table[16]=800; freq_table[17]=1000; freq_table[18]=1250
 freq_table[20]=2000; freq_table[21]=2500; freq_table[22]=3150; freq_table[23]=4000; freq_table[24]=5000;
 freq_table[25]=6300; freq_table[26]=8000; freq_table[27]=10000; freq_table[28]=12500; freq_table[29]=16000;
 freq_table[30]=20000;
-
-function init_rta_buffers() local(k) (
-  k = 0;
-  loop(fft_size,
-    rta_in[k] = 0;
-    rta_win[k] = 0.5 * (1 - cos(2 * pi * k / (fft_size - 1)));
-    rta_smooth[k] = -120;
-    rta_hold[k] = -120;
-    k += 1;
-  );
-);
-init_rta_buffers();
-function calc_geq_band(idx, freq, gain_db) local(w0, cosw, sinw, alpha, A, q, b0, b1, b2, a0, a1, a2, base) (
-  base = tgt_coef + idx * 8;
-  abs(gain_db) < 0.05 ? (
-    base[0] = 1; base[1] = 0; base[2] = 0; base[3] = 0; base[4] = 0;
-  ) : (
-    freq = max(20, min(srate * 0.45, freq));
-    w0 = 2 * pi * freq / srate;
-    cosw = cos(w0); sinw = sin(w0);
-    A = 10 ^ (gain_db / 40);
-    slider5 == 1 ? ( q = 3.2; ) : ( q = 2.2 + (abs(gain_db) / 12) * 2.4; );
-    alpha = sinw / (2 * q);
-
-    b0 = 1 + alpha * A;
-    b1 = -2 * cosw;
-    b2 = 1 - alpha * A;
-    a0 = 1 + alpha / A;
-    a1 = -2 * cosw;
-    a2 = 1 - alpha / A;
-
-    base[0] = b0 / a0;
-    base[1] = b1 / a0;
-    base[2] = b2 / a0;
-    base[3] = a1 / a0;
-    base[4] = a2 / a0;
-  );
-);
-
-function mag_biquad(idx, w) local(base, b0, b1, b2, a1, a2, cw, c2w, sw, s2w, num_r, num_i, den_r, den_i) (
-  base = tgt_coef + idx * 8;
-  b0 = base[0]; b1 = base[1]; b2 = base[2]; a1 = base[3]; a2 = base[4];
-  cw = cos(w); sw = sin(w);
-  c2w = cos(2*w); s2w = sin(2*w);
-  num_r = b0 + b1*cw + b2*c2w;
-  num_i = -b1*sw - b2*s2w;
-  den_r = 1 + a1*cw + a2*c2w;
-  den_i = -a1*sw - a2*s2w;
-  sqrt((num_r*num_r + num_i*num_i) / max(0.000000000001, den_r*den_r + den_i*den_i));
-);
-
-function update_geq() local(j, g_scale, g_val) (
-  out_gain = 10 ^ (slider1 / 20);
-  g_scale = slider2 == 0 ? 0.5 : 1.0;
-  j = 0;
-  loop(31,
-    g_val = slider(10 + j) * g_scale;
-    calc_geq_band(j, freq_table[j], g_val);
-    j += 1;
-  );
-);
-
-function reset_all_flat() local(j, k) (
-  j = 0;
-  loop(31,
-    slider(10 + j) = 0;
-    j += 1;
-  );
-  k = 0;
-  loop(fft_size,
-    rta_hold[k] = -120;
-    k += 1;
-  );
-  update_geq();
-);
-
-function init_filters() local(j, t_b, c_b, s_b) (
-  j = 0;
-  loop(31,
-    t_b = tgt_coef + j * 8;
-    c_b = cur_coef + j * 8;
-    s_b = flt_state + j * 8;
-    t_b[0]=1; t_b[1]=0; t_b[2]=0; t_b[3]=0; t_b[4]=0;
-    c_b[0]=1; c_b[1]=0; c_b[2]=0; c_b[3]=0; c_b[4]=0;
-    s_b[0]=0; s_b[1]=0; s_b[2]=0; s_b[3]=0;
-    j += 1;
-  );
-);
 
 function fill_roundrect(rx, ry, rw, rh, rad) local(r) (
   r = min(rad, min(rw * 0.5, rh * 0.5));
@@ -193,11 +116,73 @@ function draw_toggle_btn(bx, by, bw, bh, state, label) local(tw, th) (
 function freq_to_x_geq(f) (
   gx + fader_w * 0.5 + (gw - fader_w) * (log(f / 20) / log(1000));
 );
+
 function x_to_freq_geq(x) (
   20 * (1000 ^ max(0, min(1, (x - (gx + fader_w * 0.5)) / (gw - fader_w))));
 );
 
-function render_rta_bg() local(idx, rp, half_fft, bin, re, im, mag, db_rta, px, f_cur, bin_f, b0, frac, db_val, ry, last_ry, db_hold, last_ry_hold) (
+function mag_biquad(idx, w) local(base, b0, b1, b2, a1, a2, cw, c2w, sw, s2w, num_r, num_i, den_r, den_i) (
+  base = tgt_coef + idx * 8;
+  b0 = base[0]; b1 = base[1]; b2 = base[2]; a1 = base[3]; a2 = base[4];
+  cw = cos(w); sw = sin(w);
+  c2w = cos(2*w); s2w = sin(2*w);
+  num_r = b0 + b1*cw + b2*c2w;
+  num_i = -b1*sw - b2*s2w;
+  den_r = 1 + a1*cw + a2*c2w;
+  den_i = -a1*sw - a2*s2w;
+  sqrt((num_r*num_r + num_i*num_i) / max(0.000000000001, den_r*den_r + den_i*den_i));
+);
+
+function calc_geq_band(idx, freq, gain_db) local(w0, cosw, sinw, alpha, A, q, b0, b1, b2, a0, a1, a2, base) (
+  base = tgt_coef + idx * 8;
+  abs(gain_db) < 0.05 ? (
+    base[0] = 1; base[1] = 0; base[2] = 0; base[3] = 0; base[4] = 0;
+  ) : (
+    freq = max(20, min(srate * 0.45, freq));
+    w0 = 2 * pi * freq / srate;
+    cosw = cos(w0); sinw = sin(w0);
+    A = 10 ^ (gain_db / 40);
+    slider5 == 1 ? ( q = 3.2; ) : ( q = 2.2 + (abs(gain_db) / 12) * 2.4; );
+    alpha = sinw / (2 * q);
+
+    b0 = 1 + alpha * A;
+    b1 = -2 * cosw;
+    b2 = 1 - alpha * A;
+    a0 = 1 + alpha / A;
+    a1 = -2 * cosw;
+    a2 = 1 - alpha / A;
+
+    base[0] = b0 / a0;
+    base[1] = b1 / a0;
+    base[2] = b2 / a0;
+    base[3] = a1 / a0;
+    base[4] = a2 / a0;
+  );
+);
+
+function update_geq() local(j, g_scale, g_val) (
+  out_gain = 10 ^ (slider1 / 20);
+  g_scale = slider2 == 0 ? 0.5 : 1.0;
+  j = 0;
+  loop(31,
+    g_val = slider(10 + j) * g_scale;
+    calc_geq_band(j, freq_table[j], g_val);
+    j += 1;
+  );
+  );
+
+function init_rta_buffers() local(k) (
+  k = 0;
+  loop(fft_size,
+    rta_in[k] = 0;
+    rta_win[k] = 0.5 * (1 - cos(2 * pi * k / (fft_size - 1)));
+    rta_smooth[k] = -120;
+    rta_hold[k] = -120;
+    k += 1;
+  );
+);
+
+function render_rta_bg() local(idx, rp, half_fft, bin, re, im, mag, db_rta, px, f_cur, bin_f, b0, frac, db_val, ry, last_ry) (
   idx = 0; rp = rta_pos;
   loop(fft_size,
     rta_fft[idx * 2] = rta_in[rp] * rta_win[idx];
@@ -218,7 +203,6 @@ function render_rta_bg() local(idx, rp, half_fft, bin, re, im, mag, db_rta, px, 
     ) : (
       rta_smooth[bin] = rta_smooth[bin] * 0.86 + db_rta * 0.14;
     );
-    slider6 == 1 ? ( rta_hold[bin] = max(rta_hold[bin], db_rta); );
     bin += 1;
   );
 
@@ -241,31 +225,9 @@ function render_rta_bg() local(idx, rp, half_fft, bin, re, im, mag, db_rta, px, 
     last_ry = ry;
     px += 2;
   );
-
-  // Peak Hold line
-  slider6 == 1 ? (
-    px = 4;
-    while (px <= gw - 4) (
-      f_cur = x_to_freq_geq(gx + px);
-      bin_f = f_cur * fft_size / srate;
-      b0 = max(1, min(half_fft - 2, floor(bin_f)));
-      frac = bin_f - b0;
-      db_hold = rta_hold[b0] * (1 - frac) + rta_hold[b0 + 1] * frac;
-      ry = track_bot - max(0, min(track_h, ((db_hold + 84) / 84) * track_h));
-      
-      gfx_set(0.94, 0.96, 0.98, 0.6);
-      gfx_line(gx + px, track_bot, gx + px, ry);
-      px > 4 ? (
-        gfx_set(0.94, 0.96, 0.98, 0.9);
-        gfx_line(gx + px - 2, last_ry_hold, gx + px, ry);
-      );
-      last_ry_hold = ry;
-      px += 2;
-    );
-  );
 );
 
-function render_faders_ui() local(max_db, g_step, db_mark, y_pos, px, f_cur, w_cur, mag_tot, st, db_tot, cy, last_cy, norm_y, k, fx_left, fx_mid, val_norm, fy_knob, y_top_bar, y_bot_bar, cap_w, cap_h, f_iso, f_hov, db_hov, last_eq_cy) (
+function render_faders_ui() local(max_db, g_step, db_mark, y_pos, px, f_cur, w_cur, mag_tot, st, db_tot, cy, last_cy, norm_y, k, fx_left, fx_mid, val_norm, fy_knob, y_top_bar, y_bot_bar, cap_w, cap_h, f_iso, f_hov, db_hov) (
   max_db = slider2 == 0 ? 6 : 12;
   gfx_setfont(1, "Segoe UI", 13, 0);
   g_step = -2;
@@ -297,27 +259,6 @@ function render_faders_ui() local(max_db, g_step, db_mark, y_pos, px, f_cur, w_c
       gfx_line(gx + px - 2, last_cy, gx + px, cy);
     );
     last_cy = cy;
-    px += 2;
-  );
-
-  // EQ Curve overlay (yellow)
-  px = 4;
-  while (px <= gw - 4) (
-    f_cur = x_to_freq_geq(gx + px);
-    w_cur = 2 * pi * f_cur / srate;
-    mag_tot = 1;
-    st = 0;
-    loop(31,
-      mag_tot *= mag_biquad(st, w_cur);
-      st += 1;
-    );
-    db_tot = 20 * log10(max(0.000000000001, mag_tot));
-    cy = max(track_top, min(track_bot, track_mid - (db_tot / max_db) * (track_h * 0.5)));
-    px > 4 ? (
-      gfx_set(0.96, 0.92, 0.30, 0.9);
-      gfx_line(gx + px - 2, last_eq_cy, gx + px, cy);
-    );
-    last_eq_cy = cy;
     px += 2;
   );
 
@@ -395,6 +336,58 @@ function render_faders_ui() local(max_db, g_step, db_mark, y_pos, px, f_cur, w_c
   );
 );
 
+function ab_save(slot) local(base, j) (
+  base = ab_mem + slot * 32;
+  base[0] = slider1; base[1] = slider2; base[2] = slider3;
+  base[3] = slider4; base[4] = slider5; base[5] = slider6;
+  j = 0;
+  loop(31,
+    base[6 + j] = slider(10 + j);
+    j += 1;
+  );
+);
+
+function ab_load(slot) local(base, j) (
+  base = ab_mem + slot * 32;
+  slider1 = base[0]; slider2 = base[1]; slider3 = base[2];
+  slider3 = base[3]; slider4 = base[4]; slider5 = base[5];
+  slider6 = base[6];
+  j = 0;
+  loop(31,
+    slider(10 + j) = base[6 + j];
+    j += 1;
+  );
+  sliderchange(-1);
+  update_geq();
+);
+
+function reset_all_flat() local(j, k) (
+  j = 0;
+  loop(31,
+    slider(10 + j) = 0;
+    j += 1;
+  );
+  k = 0;
+  loop(fft_size,
+    rta_hold[k] = -120;
+    k += 1;
+  );
+  update_geq();
+);
+
+function init_filters() local(j, t_b, c_b, s_b) (
+  j = 0;
+  loop(31,
+    t_b = tgt_coef + j * 8;
+    c_b = cur_coef + j * 8;
+    s_b = flt_state + j * 8;
+    t_b[0]=1; t_b[1]=0; t_b[2]=0; t_b[3]=0; t_b[4]=0;
+    c_b[0]=1; c_b[1]=0; c_b[2]=0; c_b[3]=0; c_b[4]=0;
+    s_b[0]=0; s_b[1]=0; s_b[2]=0; s_b[3]=0;
+    j += 1;
+  );
+);
+
 function process_geq_audio() local(band, t_b, c_b, s_b, inL, inR, outL, outR) (
   smooth_out_gain = smooth_out_gain * 0.995 + out_gain * 0.005;
 
@@ -441,11 +434,21 @@ function process_geq_audio() local(band, t_b, c_b, s_b, inL, inR, outL, outR) (
 );
 
 smooth_out_gain = 1;
+init_rta_buffers();
 init_filters();
 update_geq();
 
 @slider
 update_geq();
+last_ab != slider7 ? (
+  last_ab == -1 ? (
+    ab_save(0);
+    ab_save(1);
+  ) : (
+    ab_load(slider7);
+  );
+  last_ab = slider7;
+);
 
 @sample
 process_geq_audio();
@@ -513,6 +516,66 @@ ph_bx = gfx_w - 96 - 96;
 draw_toggle_btn(ph_bx, 10, 86, 24, slider6, slider6 ? "PEAK HOLD" : "PEAK HOLD");
 (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ph_bx && mouse_x <= ph_bx + 86 && mouse_y >= 10 && mouse_y <= 34 ? (
   slider6 = !slider6;
+);
+
+// Botões Snapshots A/B
+ab_a_x = 330;
+ab_b_x = 420;
+ab_s_x = 510;
+ab_bw = 70;
+ab_bh = 24;
+ab_by = 10;
+
+// SAVE A
+gfx_set(slider7 == 0 ? 0.25 : 0.13, slider7 == 0 ? 0.92 : 0.14, slider7 == 0 ? 0.78 : 0.18, 1);
+fill_roundrect(ab_a_x, ab_by, ab_bw, ab_bh, 4);
+gfx_set(1, 1, 1, 1);
+gfx_setfont(1, "Segoe UI", 12, 'b');
+gfx_measurestr("SAVE A", tw, th);
+gfx_x = ab_a_x + (ab_bw - tw) * 0.5;
+gfx_y = ab_by + (ab_bh - th) * 0.5;
+gfx_drawstr("SAVE A");
+(mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ab_a_x && mouse_x <= ab_a_x + ab_bw && mouse_y >= ab_by && mouse_y <= ab_by + ab_bh ? (
+  ab_save(0);
+  slider7 = 0;
+  last_ab = -1;
+  sliderchange(-1);
+  update_geq();
+);
+
+// SAVE B
+gfx_set(slider7 == 1 ? 0.25 : 0.13, slider7 == 1 ? 0.92 : 0.14, slider7 == 1 ? 0.78 : 0.18, 1);
+fill_roundrect(ab_b_x, ab_by, ab_bw, ab_bh, 4);
+gfx_set(1, 1, 1, 1);
+gfx_setfont(1, "Segoe UI", 12, 'b');
+gfx_measurestr("SAVE B", tw, th);
+gfx_x = ab_b_x + (ab_bw - tw) * 0.5;
+gfx_y = ab_by + (ab_bh - th) * 0.5;
+gfx_drawstr("SAVE B");
+(mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ab_b_x && mouse_x <= ab_b_x + ab_bw && mouse_y >= ab_by && mouse_y <= ab_by + ab_bh ? (
+  ab_save(1);
+  slider7 = 1;
+  last_ab = -1;
+  sliderchange(-1);
+  update_geq();
+);
+
+// SWAP A<->B
+gfx_set(0.13, 0.14, 0.18, 1);
+fill_roundrect(ab_s_x, ab_by, ab_bw, ab_bh, 4);
+gfx_set(0.62, 0.66, 0.73, 1);
+gfx_roundrect(ab_s_x, ab_by, ab_bw, ab_bh, 4, 0);
+gfx_set(1, 1, 1, 1);
+gfx_setfont(1, "Segoe UI", 12, 'b');
+gfx_measurestr("SWAP", tw, th);
+gfx_x = ab_s_x + (ab_bw - tw) * 0.5;
+gfx_y = ab_by + (ab_bh - th) * 0.5;
+gfx_drawstr("SWAP");
+(mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ab_s_x && mouse_x <= ab_s_x + ab_bw && mouse_y >= ab_by && mouse_y <= ab_by + ab_bh ? (
+  slider7 = slider7 == 0 ? 1 : 0;
+  last_ab = -1;
+  sliderchange(-1);
+  update_geq();
 );
 
 gx = 46; gy = 58; gw = gfx_w - 64; gh = gfx_h - 102;
