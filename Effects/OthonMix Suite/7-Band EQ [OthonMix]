@@ -1,5 +1,7 @@
 desc:7-Band Parametric EQ [OthonMix]
 //author: Othon Felipe (OthonMix) - @othonmix
+// @version 2.1.0
+// @changelog Adicao de medidor de pico/RMS com detecao de clipping, snapshots A/B (SAVE A / SAVE B / SWAP), curva isolada por banda selecionada, correcao do estado inicial A/B (nao sobrescreve com zeros), padronizacao de identidade visual do cabecalho (NOME - OTHONMIX) e fontes aumentadas para melhor legibilidade.
 
 slider1:0<-18,18,0.1>-Input Trim (dB);
 slider2:0<-18,18,0.1>-Output Gain (dB);
@@ -297,8 +299,6 @@ function draw_radio(rx, ry, active, label) (
 );
 
 update_all_filters();
-@version 2.1.0;
-@changelog Adicao de medidor de pico/RMS com detecao de clipping, snapshots A/B (SAVE A / SAVE B / SWAP), curva isolada por banda selecionada, correcao do estado inicial A/B (nao sobrescreve com zeros), padronizacao de identidade visual do cabecalho (NOME - OTHONMIX) e fontes aumentadas para melhor legibilidade;
 
 @slider
 update_all_filters();
