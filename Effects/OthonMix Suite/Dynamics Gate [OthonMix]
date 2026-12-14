@@ -14,6 +14,7 @@ slider9:80<20,5000,1>-Key HPF (Hz)
 slider10:12000<200,20000,1>-Key LPF (Hz)
 slider11:0<0,1,1{Off,On}>-Key Listen
 slider12:0<0,10,0.1>-Lookahead (ms)
+slider13:-32<-60,0,0.1>-Close Threshold (dB)
 
 in_pin:left input
 in_pin:right input
@@ -182,6 +183,15 @@ function render_gate_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
   gfx_circle(tx, ty, 6, 1);
   gfx_set(1, 1, 1, 0.9);
   gfx_circle(tx, ty, 7, 0);
+
+  // Marca do Close Threshold (histerese) na régua
+  ct_x = gx + ((close_thresh_db + 80) / 80) * gw;
+  gfx_set(0.94, 0.84, 0.26, 0.5);
+  gfx_line(ct_x, gy + 4, ct_x, gy + gh - 4);
+  gfx_set(0.94, 0.84, 0.26, 1);
+  gfx_circle(ct_x, gy + gh - 18, 4, 1);
+  gfx_set(1, 1, 1, 0.9);
+  gfx_circle(ct_x, gy + gh - 18, 5, 0);
 
   // Bolinha animada
   bx = gx + ((max(-80, min(0, ball_in_db)) + 80) / 80) * gw;
@@ -391,6 +401,30 @@ function render_gate_controls() local(sc_x, sc_y, sc_w, sc_h, hp_norm, lp_norm, 
     update_gate_params();
   );
 
+  // Controle CLOSE THRESH (hysterese)
+  gfx_setfont(1, "Segoe UI", 11, 'b');
+  gfx_set(0.75, 0.78, 0.85, 1);
+  gfx_x = sc_x + 16; gfx_y = sc_y + 276;
+  gfx_drawstr("CLOSE THRESH:  ");
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_drawnumber(close_thresh_db, 1); gfx_drawstr(" dB");
+
+  ct_norm = (close_thresh_db + 60) / 60;
+  gfx_set(0.14, 0.16, 0.20, 1);
+  fill_roundrect(sc_x + 16, sc_y + 294, sc_w - 32, 10, 5);
+  gfx_set(0.94, 0.84, 0.26, 0.9);
+  fill_roundrect(sc_x + 16, sc_y + 294, max(6, ct_norm * (sc_w - 32)), 10, 5);
+
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= sc_x + 12 && mouse_x <= sc_x + sc_w - 12 && mouse_y >= sc_y + 286 && mouse_y <= sc_y + 304 ? (
+    drag_ctrl = 13;
+  );
+  drag_ctrl == 13 ? (
+    new_n = max(0, min(1, (mouse_x - (sc_x + 16)) / (sc_w - 32)));
+    slider13 = -60 + new_n * 60;
+    slider13 > slider1 ? ( slider13 = slider1; );
+    update_gate_params();
+  );
+
   card_y = 336; card_h = gfx_h - card_y - 16;
   col_w = (gfx_w - 36) / 6;
 
@@ -419,6 +453,13 @@ function render_gate_controls() local(sc_x, sc_y, sc_w, sc_h, hp_norm, lp_norm, 
     drag_ctrl == 3 ? slider4 = 0.05 + (cur_n ^ 2) * 99.95 :
     drag_ctrl == 4 ? slider5 = (cur_n ^ 2) * 1000 :
                      slider6 = 5 + (cur_n ^ 2) * 1995;
+    update_gate_params();
+  );
+  drag_ctrl == 13 ? (
+    delta_n = (drag_start_y - mouse_y) / 140;
+    cur_n = max(0, min(1, drag_start_norm + delta_n));
+    slider13 = -60 + cur_n * 60;
+    slider13 > slider1 ? ( slider13 = slider1; );
     update_gate_params();
   );
 );
@@ -455,18 +496,36 @@ function process_gate_audio() local(inL, inR, keyL, keyR, hpL, hpR, det_lin, det
   det_lin = max(abs(keyL), abs(keyR));
   det_db = 20 * log10(max(0.00000001, det_lin));
 
-  det_db >= thresh_db ? (
-    target_gr = 0;
-    hold_counter = hold_samps;
-    gate_state = 1;
-  ) : (
-    hold_counter > 0 ? (
-      target_gr = 0;
-      hold_counter -= 1;
-      gate_state = 2;
+  gate_state == 1 ? (
+    // Gate aberto: fecha somente quando cair abaixo do close threshold
+    det_db < close_thresh_db ? (
+      hold_counter > 0 ? (
+        target_gr = 0;
+        hold_counter -= 1;
+        gate_state = 2;
+      ) : (
+        target_gr = min(abs(range_db), (close_thresh_db - det_db) * max(0.2, ratio_val - 1));
+        gate_state = 0;
+      );
     ) : (
-      target_gr = min(abs(range_db), (thresh_db - det_db) * max(0.2, ratio_val - 1));
-      gate_state = 0;
+      target_gr = 0;
+      hold_counter = hold_samps;
+    );
+  ) : (
+    // Gate fechado ou em hold: abre quando passar do open threshold
+    det_db >= thresh_db ? (
+      target_gr = 0;
+      hold_counter = hold_samps;
+      gate_state = 1;
+    ) : (
+      hold_counter > 0 ? (
+        target_gr = 0;
+        hold_counter -= 1;
+        gate_state = 2;
+      ) : (
+        target_gr = min(abs(range_db), (thresh_db - det_db) * max(0.2, ratio_val - 1));
+        gate_state = 0;
+      );
     );
   );
 
@@ -500,6 +559,7 @@ function process_gate_audio() local(inL, inR, keyL, keyR, hpL, hpR, det_lin, det
 
 function update_gate_params() local(w_hp, w_lp) (
   thresh_db = slider1;
+  close_thresh_db = min(slider13, slider1);
   range_db  = slider2;
   ratio_val = slider3;
   
