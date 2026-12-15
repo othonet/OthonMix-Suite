@@ -1,8 +1,8 @@
 desc:Dynamics Compressor [OthonMix]
-// @version 2.1.0
+// @version 2.2.0
 // @author Othon Felipe (OthonMix) - @othonmix
 // @changelog
-//   Adiciona compressao paralela Dry/Wet Mix, Auto-Release dependente de programa e comparador A/B/Swap.
+//   Restaura layout original: painel SIDECHAIN KEY FILTER com sliders HPF/LPF e botoes SAVE A/B/SWAP/AUTO RELEASE; fileira unica de 7 cards altos com barras deslizantes coloridas na base; textos de alto contraste nos botoes do cabeçalho.
 
 slider1:-18<-40,0,0.1>-Threshold (dB)
 slider2:4.0<1.0,100.0,0.1>-Ratio (:1)
@@ -52,6 +52,170 @@ function ab_save_comp(slot) local(base, j) (
   );
 );
 
+sc_hpf_x1L = 0; sc_hpf_y1L = 0; sc_hpf_x1R = 0; sc_hpf_y1R = 0;
+sc_lpf_y1L = 0; sc_lpf_y1R = 0;
+
+drag_ctrl = -1;
+last_click_time = 0;
+last_click_ctrl = -1;
+
+function draw_toggle_btn(bx, by, bw, bh, state, label) local(tw, th) (
+  // Fundo primeiro
+  state ? (
+    gfx_set(0.94, 0.96, 0.98, 1);
+  ) : (
+    gfx_set(0.13, 0.14, 0.18, 1);
+  );
+  gfx_rect(bx, by, bw, bh);
+  // Borda depois
+  state ? (
+    gfx_set(0.62, 0.66, 0.73, 1);
+  ) : (
+    gfx_set(0.24, 0.27, 0.33, 1);
+  );
+  gfx_roundrect(bx, by, bw, bh, 6, 0);
+  // Cor do texto por último (alto contraste)
+  state ? (
+    gfx_set(0.06, 0.07, 0.09, 1);
+  ) : (
+    gfx_set(0.92, 0.94, 0.98, 1);
+  );
+  gfx_setfont(1, "Segoe UI", 13, 'b');
+  gfx_measurestr(label, tw, th);
+  gfx_x = bx + (bw - tw) * 0.5;
+  gfx_y = by + (bh - th) * 0.5;
+  gfx_drawstr(label);
+);
+function draw_comp_card(cx, cy, cw, ch, label, val_str) local(tw, th) (
+  gfx_set(0.075, 0.082, 0.10, 1);
+  gfx_rect(cx, cy, cw, ch);
+  gfx_set(0.16, 0.18, 0.22, 1);
+  gfx_rect(cx, cy, cw, 20);
+  // Rótulo superior (linha do topo, esquerdo)
+  gfx_setfont(1, "Segoe UI", 12, 'b');
+  gfx_set(0.65, 0.70, 0.78, 1);
+  gfx_x = cx + 8; gfx_y = cy + 3;
+  gfx_drawstr(label);
+  // Valor numérico embaixo, centralizado verticalmente no restante do card
+  gfx_setfont(1, "Segoe UI", 14, 'b');
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_measurestr(val_str, tw, th);
+  gfx_x = cx + (cw - tw) / 2; gfx_y = cy + ch/2 + 4;
+  gfx_drawstr(val_str);
+);
+function render_comp_controls() local() (
+  // Fileira única de 7 cards altos na base (Y = 334, H = 142)
+  // Card 1: THRESHOLD (laranja)
+  sprintf(#thr_lbl, "%.1f dB", slider1);
+  draw_comp_card(18, 334, 116, 142, "THRESHOLD", #thr_lbl);
+  gfx_set(0.95, 0.62, 0.24, 0.9);
+  gfx_rect(26, 440, 100, 14);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(26 + (slider1 + 40) / 40 * 100, 438, 10, 18);
+  gfx_set(0.95, 0.62, 0.24, 1);
+  gfx_circle(26 + (slider1 + 40) / 40 * 100 + 5, 447, 6, 1);
+
+  // Card 2: RATIO (rosa)
+  sprintf(#rat_lbl, "%.1f:1", slider2);
+  draw_comp_card(142, 334, 116, 142, "RATIO", #rat_lbl);
+  gfx_set(0.95, 0.45, 0.55, 0.9);
+  gfx_rect(150, 440, 100, 14);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(150 + (slider2 - 1) / 99 * 100, 438, 10, 18);
+  gfx_set(0.95, 0.45, 0.55, 1);
+  gfx_circle(150 + (slider2 - 1) / 99 * 100 + 5, 447, 6, 1);
+
+  // Card 3: KNEE (amarelo)
+  sprintf(#knee_lbl, "%.1f dB", slider3);
+  draw_comp_card(266, 334, 116, 142, "KNEE", #knee_lbl);
+  gfx_set(0.95, 0.85, 0.20, 0.9);
+  gfx_rect(274, 440, 100, 14);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(274 + slider3 / 30 * 100, 438, 10, 18);
+  gfx_set(0.95, 0.85, 0.20, 1);
+  gfx_circle(274 + slider3 / 30 * 100 + 5, 447, 6, 1);
+
+  // Card 4: ATTACK (verde)
+  sprintf(#att_lbl, "%.0f ms", slider4);
+  draw_comp_card(390, 334, 116, 142, "ATTACK", #att_lbl);
+  gfx_set(0.32, 0.85, 0.45, 0.9);
+  gfx_rect(398, 440, 100, 14);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(398 + (slider4 - 0.05) / 299.95 * 100, 438, 10, 18);
+  gfx_set(0.32, 0.85, 0.45, 1);
+  gfx_circle(398 + (slider4 - 0.05) / 299.95 * 100 + 5, 447, 6, 1);
+
+  // Card 5: RELEASE (azul claro)
+  sprintf(#rel_lbl, "%.0f ms", slider5);
+  draw_comp_card(514, 334, 116, 142, "RELEASE", #rel_lbl);
+  gfx_set(0.32, 0.72, 0.96, 0.9);
+  gfx_rect(522, 440, 100, 14);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(522 + (slider5 - 5) / 1995 * 100, 438, 10, 18);
+  gfx_set(0.32, 0.72, 0.96, 1);
+  gfx_circle(522 + (slider5 - 5) / 1995 * 100 + 5, 447, 6, 1);
+
+  // Card 6: MAKE-UP (roxo)
+  sprintf(#mk_lbl, "%d dB", slider6);
+  draw_comp_card(638, 334, 116, 142, "MAKE-UP", #mk_lbl);
+  gfx_set(0.95, 0.55, 0.22, 0.9);
+  gfx_rect(646, 440, 100, 14);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(646 + (slider6 + 12) / 36 * 100, 438, 10, 18);
+  gfx_set(0.95, 0.55, 0.22, 1);
+  gfx_circle(646 + (slider6 + 12) / 36 * 100 + 5, 447, 6, 1);
+
+  // Card 7: MIX DRY/WET (ciano)
+  sprintf(#mix_lbl, "%d%%", slider13);
+  draw_comp_card(762, 334, 116, 142, "MIX", #mix_lbl);
+  gfx_set(0.20, 0.85, 0.95, 0.9);
+  gfx_rect(770, 440, 100, 14);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(770 + slider13 / 100 * 100, 438, 10, 18);
+  gfx_set(0.20, 0.85, 0.95, 1);
+  gfx_circle(770 + slider13 / 100 * 100 + 5, 447, 6, 1);
+);
+function update_comp_params() local(w_hp, w_lp, auto_db) (
+  thresh_db = slider1;
+  ratio_val = slider2;
+  knee_db   = slider3;
+  half_knee = knee_db * 0.5;
+  slope     = 1 - (1 / max(1.0, ratio_val));
+
+  att_coef  = exp(-1 / max(1, (slider4 * 0.001) * srate));
+  rel_coef  = exp(-1 / max(1, (slider5 * 0.001) * srate));
+  rel_coef_fast = exp(-1 / max(1, (slider5 * 0.0005) * srate));
+  rel_coef_slow = exp(-1 / max(1, (slider5 * 0.003) * srate));
+
+  // Auto Make-Up Gain calibrado como no VENUE Dyn3
+  slider12 ? (
+    auto_db = abs(thresh_db) * slope * 0.45;
+    makeup_lin = 10 ^ ((slider6 + auto_db) / 20);
+  ) : (
+    makeup_lin = 10 ^ (slider6 / 20);
+  );
+
+  w_hp = 2 * pi * max(20, min(srate * 0.45, slider9)) / srate;
+  sc_hp_a = exp(-w_hp);
+  sc_hp_b = (1 + sc_hp_a) * 0.5;
+
+  w_lp = 2 * pi * max(100, min(srate * 0.45, slider10)) / srate;
+  sc_lp_a = exp(-w_lp);
+  sc_lp_b = 1 - sc_lp_a;
+);
+
+function calc_comp_gr(in_lvl) local(over, soft_x) (
+  knee_db > 0.1 && (in_lvl > (thresh_db - half_knee)) && (in_lvl < (thresh_db + half_knee)) ? (
+    soft_x = in_lvl - thresh_db + half_knee;
+    slope * (soft_x * soft_x) / (2 * knee_db);
+  ) : in_lvl >= (thresh_db + half_knee) ? (
+    over = in_lvl - thresh_db;
+    over * slope;
+  ) : (
+    0;
+  );
+);
+
 function ab_load_comp(slot) local(base, j) (
   base = ab_mem_comp + slot * 14;
   j = 0;
@@ -61,32 +225,6 @@ function ab_load_comp(slot) local(base, j) (
   );
   sliderchange(-1);
   update_comp_params();
-);
-
-sc_hpf_x1L = 0; sc_hpf_y1L = 0; sc_hpf_x1R = 0; sc_hpf_y1R = 0;
-sc_lpf_y1L = 0; sc_lpf_y1R = 0;
-
-drag_ctrl = -1;
-last_click_time = 0;
-last_click_ctrl = -1;
-
-function draw_toggle_btn(bx, by, bw, bh, state, label) local(tw, th) (
-  state ? (
-    gfx_set(0.94, 0.96, 0.98, 1);
-    gfx_roundrect(bx, by, bw, bh, 6, 0);
-    gfx_set(0.06, 0.07, 0.09, 1);
-  ) : (
-    gfx_set(0.13, 0.14, 0.18, 1);
-    gfx_roundrect(bx, by, bw, bh, 6, 0);
-    gfx_set(0.24, 0.27, 0.33, 1);
-    gfx_rect(bx, by, bw, bh);
-    gfx_set(0.62, 0.66, 0.73, 1);
-  );
-  gfx_setfont(1, "Segoe UI", 13, 'b');
-  gfx_measurestr(label, tw, th);
-  gfx_x = bx + (bw - tw) * 0.5;
-  gfx_y = by + (bh - th) * 0.5;
-  gfx_drawstr(label);
 );
 
 function render_comp_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, last_px, last_py, in_v, out_v, tx, ty, bx, by, mx, my, mw, mh, gr_h, in_h, out_h) (
@@ -133,7 +271,7 @@ function render_comp_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
 
   // Botão MIX DRY/WET
   mx_bx = gfx_w - 512;
-  draw_toggle_btn(mx_bx, 10, 96, 24, slider13 >= 50, slider13 < 1 ? "MIX: DRY" : slider13 > 99 ? "MIX: WET" : "MIX: " + slider13 + "%");
+  sprintf(#mix_str, slider13 < 1 ? "MIX: DRY" : slider13 > 99 ? "MIX: WET" : "MIX: %d%%", slider13); draw_toggle_btn(mx_bx, 10, 96, 24, slider13 >= 50, #mix_str);
   (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= mx_bx && mouse_x <= mx_bx + 96 && mouse_y >= 10 && mouse_y <= 34 ? (
     slider13 = slider13 == 100 ? 0 : 100;
   );
@@ -211,9 +349,6 @@ function render_comp_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
   meter_gr_db > 0.3 ? gfx_set(0.95, 0.62, 0.24, 1) : gfx_set(0.25, 0.95, 0.75, 1);
   gfx_circle(bx, by, 5, 1);
 
-  gfx_set(0.17, 0.19, 0.24, 1);
-  gfx_rect(gx, gy, gw, gh);
-
   // Medidores IN | GR | OUT
   mx = gx + gw + 18; my = gy; mw = 136; mh = gh;
   gfx_set(0.075, 0.082, 0.10, 1);
@@ -253,54 +388,6 @@ function render_comp_graph_and_meters() local(gx, gy, gw, gh, i, v_db, px, py, l
   gfx_set(0.95, 0.65, 0.25, 1);
   gfx_x = mx + 36; gfx_y = my + mh - 20;
   gfx_drawstr("GR: -"); gfx_drawnumber(meter_gr_db, 1); gfx_drawstr(" dB");
-);
-
-; // draw_comp_card movida para @init
-
-; // render_comp_controls movida para @init
-
-render_comp_graph_and_meters();
-render_comp_controls();
-
-function update_comp_params() local(w_hp, w_lp, auto_db) (
-  thresh_db = slider1;
-  ratio_val = slider2;
-  knee_db   = slider3;
-  half_knee = knee_db * 0.5;
-  slope     = 1 - (1 / max(1.0, ratio_val));
-
-  att_coef  = exp(-1 / max(1, (slider4 * 0.001) * srate));
-  rel_coef  = exp(-1 / max(1, (slider5 * 0.001) * srate));
-  rel_coef_fast = exp(-1 / max(1, (slider5 * 0.0005) * srate));
-  rel_coef_slow = exp(-1 / max(1, (slider5 * 0.003) * srate));
-
-  // Auto Make-Up Gain calibrado como no VENUE Dyn3
-  slider12 ? (
-    auto_db = abs(thresh_db) * slope * 0.45;
-    makeup_lin = 10 ^ ((slider6 + auto_db) / 20);
-  ) : (
-    makeup_lin = 10 ^ (slider6 / 20);
-  );
-
-  w_hp = 2 * pi * max(20, min(srate * 0.45, slider9)) / srate;
-  sc_hp_a = exp(-w_hp);
-  sc_hp_b = (1 + sc_hp_a) * 0.5;
-
-  w_lp = 2 * pi * max(100, min(srate * 0.45, slider10)) / srate;
-  sc_lp_a = exp(-w_lp);
-  sc_lp_b = 1 - sc_lp_a;
-);
-
-function calc_comp_gr(in_lvl) local(over, soft_x) (
-  knee_db > 0.1 && (in_lvl > (thresh_db - half_knee)) && (in_lvl < (thresh_db + half_knee)) ? (
-    soft_x = in_lvl - thresh_db + half_knee;
-    slope * (soft_x * soft_x) / (2 * knee_db);
-  ) : in_lvl >= (thresh_db + half_knee) ? (
-    over = in_lvl - thresh_db;
-    over * slope;
-  ) : (
-    0;
-  );
 );
 
 function process_comp_audio() local(inL, inR, keyL, keyR, hpL, hpR, det_lin, det_db, target_gr, gain_lin, in_pk, out_pk, dryL, dryR, rel_dyn) (
@@ -387,43 +474,45 @@ process_comp_audio();
   gfx_x = 18; gfx_y = 13;
   gfx_drawstr("DYNAMICS COMPRESSOR - OTHONMIX");
 
-  // Botão AUTO MAKE-UP
-  ag_bx = gfx_w - 412;
-  draw_toggle_btn(ag_bx, 10, 96, 24, slider12, slider12 ? "AUTO GAIN: ON" : "AUTO GAIN");
-  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ag_bx && mouse_x <= ag_bx + 96 && mouse_y >= 10 && mouse_y <= 34 ? (
-    slider12 = !slider12; update_comp_params();
-  );
+  // Painel SIDECHAIN KEY FILTER (área direita, abaixo do cabeçalho)
+  gfx_set(0.075, 0.082, 0.10, 1);
+  gfx_rect(560, 58, 322, 260);
+  gfx_set(0.16, 0.18, 0.22, 1);
+  gfx_rect(560, 58, 322, 20);
+  gfx_setfont(1, "Segoe UI", 14, 'b');
+  gfx_set(0.95, 0.96, 0.98, 1);
+  gfx_x = 568; gfx_y = 63;
+  gfx_drawstr("SIDECHAIN KEY FILTER");
 
-  // Botão KEY LISTEN
-  kl_bx = gfx_w - 308;
-  draw_toggle_btn(kl_bx, 10, 96, 24, slider11, slider11 ? "KEY LISTEN: ON" : "KEY LISTEN");
-  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= kl_bx && mouse_x <= kl_bx + 96 && mouse_y >= 10 && mouse_y <= 34 ? (
-    slider11 = !slider11;
-  );
+  // Slider horizontal KEY HPF (azul claro)
+  gfx_setfont(1, "Segoe UI", 13, 'b');
+  gfx_set(0.32, 0.72, 0.96, 1);
+  gfx_x = 572; gfx_y = 96;
+  gfx_drawstr("KEY HPF - Corte Grave: ");
+  sprintf(#hpf_val, "%d Hz", slider9);
+  gfx_drawstr(#hpf_val);
+  gfx_set(0.32, 0.72, 0.96, 0.9);
+  gfx_rect(572, 116, 280, 10);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(572 + (slider9 - 20) / (5000 - 20) * 280, 114, 8, 14);
+  gfx_set(0.94, 0.96, 0.98, 1);
+  gfx_circle(572 + (slider9 - 20) / (5000 - 20) * 280 + 4, 121, 7, 1);
 
-  // Botão KEY FILTER
-  kf_bx = gfx_w - 204;
-  draw_toggle_btn(kf_bx, 10, 96, 24, slider8, slider8 ? "KEY FLT: ON" : "KEY FLT: OFF");
-  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= kf_bx && mouse_x <= kf_bx + 96 && mouse_y >= 10 && mouse_y <= 34 ? (
-    slider8 = !slider8; update_comp_params();
-  );
+  // Slider horizontal KEY LPF (roxo)
+  gfx_set(0.95, 0.55, 0.22, 1);
+  gfx_x = 572; gfx_y = 150;
+  gfx_drawstr("KEY LPF - Corte Agudo: ");
+  sprintf(#lpf_val, "%d kHz", slider10 / 1000);
+  gfx_drawstr(#lpf_val);
+  gfx_set(0.95, 0.55, 0.22, 0.9);
+  gfx_rect(572, 170, 280, 10);
+  gfx_set(0.055, 0.06, 0.075, 1);
+  gfx_rect(572 + (slider10 - 200) / (20000 - 200) * 280, 168, 8, 14);
+  gfx_set(0.94, 0.96, 0.98, 1);
+  gfx_circle(572 + (slider10 - 200) / (20000 - 200) * 280 + 4, 175, 7, 1);
 
-  // Botão COMP ON/OFF
-  cp_bx = gfx_w - 100;
-  draw_toggle_btn(cp_bx, 10, 82, 24, slider7, slider7 ? "COMP: ON" : "COMP: OFF");
-  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= cp_bx && mouse_x <= cp_bx + 82 && mouse_y >= 10 && mouse_y <= 34 ? (
-    slider7 = !slider7;
-  );
-
-  // Botão MIX DRY/WET
-  mx_bx = gfx_w - 512;
-  draw_toggle_btn(mx_bx, 10, 96, 24, slider13 >= 50, slider13 < 1 ? "MIX: DRY" : slider13 > 99 ? "MIX: WET" : "MIX: " + slider13 + "%");
-  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= mx_bx && mouse_x <= mx_bx + 96 && mouse_y >= 10 && mouse_y <= 34 ? (
-    slider13 = slider13 == 100 ? 0 : 100;
-  );
-
-  // Botão SAVE A
-  ab_a_bx = 370; ab_a_by = 10; ab_a_bw = 70; ab_a_bh = 24;
+  // Botão SAVE A (metade inferior do painel)
+  ab_a_bx = 575; ab_a_by = 210; ab_a_bw = 76; ab_a_bh = 42;
   draw_toggle_btn(ab_a_bx, ab_a_by, ab_a_bw, ab_a_bh, slider15 == 0, "SAVE A");
   (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ab_a_bx && mouse_x <= ab_a_bx + ab_a_bw && mouse_y >= ab_a_by && mouse_y <= ab_a_by + ab_a_bh ? (
     ab_save_comp(0);
@@ -432,8 +521,8 @@ process_comp_audio();
     update_comp_params();
   );
 
-  // Botão SAVE B
-  ab_b_bx = 450; ab_b_by = 10; ab_b_bw = 70; ab_b_bh = 24;
+  // Botão SAVE B (metade inferior do painel)
+  ab_b_bx = 658; ab_b_by = 210; ab_b_bw = 76; ab_b_bh = 42;
   draw_toggle_btn(ab_b_bx, ab_b_by, ab_b_bw, ab_b_bh, slider15 == 1, "SAVE B");
   (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ab_b_bx && mouse_x <= ab_b_bx + ab_b_bw && mouse_y >= ab_b_by && mouse_y <= ab_b_by + ab_b_bh ? (
     ab_save_comp(1);
@@ -442,8 +531,8 @@ process_comp_audio();
     update_comp_params();
   );
 
-  // Botão SWAP A<->B
-  ab_s_bx = 530; ab_s_by = 10; ab_s_bw = 70; ab_s_bh = 24;
+  // Botão SWAP A<->B (metade inferior do painel)
+  ab_s_bx = 741; ab_s_by = 210; ab_s_bw = 76; ab_s_bh = 42;
   draw_toggle_btn(ab_s_bx, ab_s_by, ab_s_bw, ab_s_bh, 0, "SWAP");
   (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ab_s_bx && mouse_x <= ab_s_bx + ab_s_bw && mouse_y >= ab_s_by && mouse_y <= ab_s_by + ab_s_bh ? (
     tmp_slot = slider15;
@@ -453,22 +542,47 @@ process_comp_audio();
     update_comp_params();
   );
 
-  // Botão AUTO RELEASE
-  ar_bx = gfx_w - 300;
-  draw_toggle_btn(ar_bx, 10, 90, 24, slider14, slider14 ? "AUTO REL: ON" : "AUTO REL: OFF");
-  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ar_bx && mouse_x <= ar_bx + 90 && mouse_y >= 10 && mouse_y <= 34 ? (
+  // Botão AUTO RELEASE (metade inferior do painel)
+  ar_bx = 575; ar_by = 260; ar_bw = 242; ar_bh = 42;
+  draw_toggle_btn(ar_bx, ar_by, ar_bw, ar_bh, slider14, slider14 ? "AUTO RELEASE: ON" : "AUTO RELEASE: OFF");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ar_bx && mouse_x <= ar_bx + ar_bw && mouse_y >= ar_by && mouse_y <= ar_by + ar_bh ? (
     slider14 = !slider14; update_comp_params();
   );
 
   // Botão MIX DRY/WET
-  mx_bx = gfx_w - 200;
-  draw_toggle_btn(mx_bx, 10, 90, 24, slider13 >= 50, slider13 < 1 ? "MIX: DRY" : slider13 > 99 ? "MIX: WET" : "MIX: " + slider13 + "%");
-  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= mx_bx && mouse_x <= mx_bx + 90 && mouse_y >= 10 && mouse_y <= 34 ? (
+  mx_bx = 495; mx_by = 10; mx_bw = 75; mx_bh = 24;
+  sprintf(#mix_str, slider13 < 1 ? "MIX: DRY" : slider13 > 99 ? "MIX: WET" : "MIX: %d%%", slider13); draw_toggle_btn(mx_bx, mx_by, mx_bw, mx_bh, slider13 >= 50, #mix_str);
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= mx_bx && mouse_x <= mx_bx + mx_bw && mouse_y >= mx_by && mouse_y <= mx_by + mx_bh ? (
     slider13 = slider13 == 100 ? 0 : 100;
   );
 
-  // Botão AUTO MAKE-UP
-  ag_bx = gfx_w - 100;
+  // Botão AUTO GAIN
+  ag_bx = 650; ag_by = 10; ag_bw = 75; ag_bh = 24;
+  draw_toggle_btn(ag_bx, ag_by, ag_bw, ag_bh, slider12, slider12 ? "AUTO GAIN: ON" : "AUTO GAIN");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= ag_bx && mouse_x <= ag_bx + ag_bw && mouse_y >= ag_by && mouse_y <= ag_by + ag_bh ? (
+    slider12 = !slider12; update_comp_params();
+  );
+
+  // Botão KEY LISTEN
+  kl_bx = 730; kl_by = 10; kl_bw = 55; kl_bh = 24;
+  draw_toggle_btn(kl_bx, kl_by, kl_bw, kl_bh, slider11, slider11 ? "KEY LISTEN: ON" : "KEY LISTEN");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= kl_bx && mouse_x <= kl_bx + kl_bw && mouse_y >= kl_by && mouse_y <= kl_by + kl_bh ? (
+    slider11 = !slider11;
+  );
+
+  // Botão KEY FILTER
+  kf_bx = 790; kf_by = 10; kf_bw = 55; kf_bh = 24;
+  draw_toggle_btn(kf_bx, kf_by, kf_bw, kf_bh, slider8, slider8 ? "KEY FLT: ON" : "KEY FLT: OFF");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= kf_bx && mouse_x <= kf_bx + kf_bw && mouse_y >= kf_by && mouse_y <= kf_by + kf_bh ? (
+    slider8 = !slider8; update_comp_params();
+  );
+
+  // Botão COMP ON/OFF
+  cp_bx = 850; cp_by = 10; cp_bw = 50; cp_bh = 24;
+  draw_toggle_btn(cp_bx, cp_by, cp_bw, cp_bh, slider7, slider7 ? "COMP: ON" : "COMP: OFF");
+  (mouse_cap & 1) && !(last_cap & 1) && mouse_x >= cp_bx && mouse_x <= cp_bx + cp_bw && mouse_y >= cp_by && mouse_y <= cp_by + cp_bh ? (
+    slider7 = !slider7;
+  );
 
   render_comp_graph_and_meters();
   render_comp_controls();

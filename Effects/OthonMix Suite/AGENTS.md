@@ -9,6 +9,13 @@ Leia e cumpra RIGOROSAMENTE cada regra abaixo antes de tocar em qualquer arquivo
 - **Trabalhe em APENAS UM arquivo por vez.** Nunca edite múltiplos plugins em uma mesma rodada.
 
 ## 2. SINTAXE OBRIGATÓRIA DE COCKOS EEL2
+
+**REGRA Nº 0 — ESTRUTURA OBRIGATÓRIA DO `@init` (SEM HOISTING):**
+O compilador EEL2 lê o `@init` estritamente de cima para baixo. TODA seção `@init` DEVE seguir esta ordem física inquebrável:
+- **BLOCO A (Topo absoluto do `@init`):** Todas as definições `function ...` auxiliares primeiro, seguidas pelas funções principais (`update_...`, `calc_...`, `ab_load_...`), ordenadas de baixo para cima de dependência.
+- **BLOCO B (Abaixo de TODAS as funções):** Alocação de offsets de memória, inicialização de variáveis/buffers e chamadas executáveis (como `update_comp_params();`).
+NUNCA escreva uma linha executável acima de uma declaração `function`.
+
 1. **PONTO E VÍRGULA (`;`) OBRIGATÓRIO:** TODA instrução, atribuição ou chamada de função DEVE terminar com `;` (ex: `x = 10;`, `loop(4, a += 1;);`).
 2. **FUNÇÕES SOMENTE NO `@init`:** TODAS as declarações `function nome(...) (...)` devem ficar **exclusivamente dentro da seção `@init`**. É terminantemente PROIBIDO declarar `function` dentro de `@slider`, `@block`, `@sample` ou `@gfx`.
 3. **ZERO SINTAXE DE C / JS / LUA:** Nunca use `{`, `}`, `if`, `else`, `for`, `return`, `let`, `const`, `var`, `float` ou `int`.
@@ -53,3 +60,12 @@ a) Adicionar ou atualizar as tags comentadas no cabeçalho do arquivo, logo abai
 b) Lembrar sempre de usar `//` antes de `@version`, `@author` e `@changelog` (e NUNCA usar `;`) para não gerar erro `Unknown directive` no REAPER. O compilador do REAPER só aceita diretivas `@` sem `//` para seções oficiais (`@init`, `@slider`, `@block`, `@sample`, `@gfx`, `@serialize`).
 
 c) Atualizar o arquivo `../../index.xml` do ReaPack para refletir a nova versão e changelog do plugin antes do push.
+
+## 7. FUNÇÕES GRÁFICAS NATIVAS (@gfx)
+- **NUNCA invente funções gráficas como `fill_roundrect`; use apenas `gfx_rect`, `gfx_roundrect` ou funções comprovadamente importadas da pasta `lib/`.** Antes de usar qualquer função de desenho em `@gfx`, verifique que ela está declarada como `function ... (...)` no topo do `@init` ou importada de `lib/`; caso contrário, substitua por `gfx_rect` / `gfx_roundrect` nativas do JSFX.
+
+## 8. REGRAS ANTI-REGRESSÃO E ARMADILHAS DE EEL2
+1. **PROIBIDO APAGAR CONTROLES ORIGINAIS AO REFATORAR:** Ao mover funções como `draw_..._card` ou `render_..._controls` para o `@init`, copie 100% do corpo original delas antes de remover a versão antiga. Nunca crie funções com corpo vazio `function nome() ();` (isso gera `syntax error: '<!> );'` no REAPER).
+2. **NUNCA CONCATENE STRINGS COM `+`:** Em EEL2, `+` é apenas soma numérica. Usar `"TEXTO: " + var` causa erro ou bug visual. Para textos dinâmicos, use sempre `sprintf(#str, "TEXTO: %d%%", var)` e passe `#str` para `gfx_drawstr(#str)`.
+3. **SEPARAÇÃO ESTRITA DE SEÇÕES (`@init` vs `@gfx`):** Nunca deixe chamadas de desenho (`render_...`, `gfx_rect`, `gfx_drawstr`) soltas dentro de `@init`, `@slider` ou `@sample`. Todas as chamadas gráficas devem ficar exclusivamente dentro de `@gfx`.
+4. **CABEÇALHO SEM BOTÕES DUPLICADOS OU SOBREPOSTOS:** Antes de adicionar novos botões no topo do `@gfx`, verifique as coordenadas X de todos os botões existentes para garantir que não haja duplicação nem sobreposição com o título `NOME DO PLUGIN - OTHONMIX` (que ocupa de X=18 até ~X=340).
