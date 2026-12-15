@@ -1,0 +1,505 @@
+desc:FET 76 Compressor [OthonMix]
+// @version 1.0.0
+// @author Othon Felipe (OthonMix) - @othonmix
+// @changelog
+//   Versão inicial - Compressor FET Class-A com modo All-Buttons e VU Analógico
+
+options:no_meter
+
+slider1:24<0,48,0.1>-Input Drive
+slider2:24<0,48,0.1>-Output Level
+slider3:4.0<1.0,7.0,0.05>-Attack (1=800us .. 7=20us)
+slider4:4.0<1.0,7.0,0.05>-Release (1=1100ms .. 7=50ms)
+slider5:0<0,4,1{4:1,8:1,12:1,20:1,ALL}>-Ratio
+slider6:100<0,100,1>-Parallel Mix (%)
+slider7:0<0,3,1{Off,60 Hz,100 Hz,150 Hz}>-SC HPF
+slider8:1<0,1,1{Off,On}>-Stereo Link
+slider9:0<0,1,1{Normal,Invert}>-Phase Invert
+slider10:0<0,1,1{Active,Bypass}>-Bypass
+
+in_pin:Left Input
+in_pin:Right Input
+out_pin:Left Output
+out_pin:Right Output
+
+@init
+
+function db_to_lin(db) (
+  pow(10, db / 20);
+);
+
+function lin_to_db(lin) (
+  20 * log10(max(0.0000001, lin));
+);
+
+function set_rgb(hex_r, hex_g, hex_b, alpha) (
+  gfx_set(hex_r / 255, hex_g / 255, hex_b / 255, alpha);
+);
+
+function draw_centered_text(str_in, cx, cy) local(tw, th) (
+  gfx_measurestr(str_in, tw, th);
+  gfx_x = cx - tw * 0.5;
+  gfx_y = cy - th * 0.5;
+  gfx_drawstr(str_in);
+);
+
+function draw_card(x, y, w, h, r, g, b) (
+  set_rgb(r, g, b, 1);
+  gfx_rect(x, y, w, h);
+  set_rgb(42, 48, 60, 1);
+  gfx_line(x, y, x + w, y);
+  gfx_line(x, y + h, x + w, y + h);
+  gfx_line(x, y, x, y + h);
+  gfx_line(x + w, y, x + w, y + h);
+);
+
+function draw_knob(cx, cy, radius, norm_val, cr, cg, cb, is_bipolar) local(ang_start, ang_end, ang_curr, arc_s, arc_e, arc_c, arc_z, px, py) (
+  ang_start = $pi * 0.75;
+  ang_end = $pi * 2.25;
+  ang_curr = ang_start + norm_val * (ang_end - ang_start);
+
+  arc_s = ang_start + $pi * 0.5;
+  arc_e = ang_end + $pi * 0.5;
+  arc_c = ang_curr + $pi * 0.5;
+
+  set_rgb(30, 35, 44, 1);
+  gfx_circle(cx, cy, radius, 1, 1);
+  set_rgb(56, 64, 78, 1);
+  gfx_circle(cx, cy, radius, 0, 1);
+
+  set_rgb(48, 54, 66, 1);
+  gfx_arc(cx, cy, radius + 4, arc_s, arc_e, 1);
+
+  set_rgb(cr, cg, cb, 1);
+  is_bipolar ? (
+    arc_z = $pi * 2.0;
+    arc_c >= arc_z ? (
+      gfx_arc(cx, cy, radius + 4, arc_z, arc_c, 1);
+      gfx_arc(cx, cy, radius + 3, arc_z, arc_c, 1);
+    ) : (
+      gfx_arc(cx, cy, radius + 4, arc_c, arc_z, 1);
+      gfx_arc(cx, cy, radius + 3, arc_c, arc_z, 1);
+    );
+  ) : (
+    gfx_arc(cx, cy, radius + 4, arc_s, arc_c, 1);
+    gfx_arc(cx, cy, radius + 3, arc_s, arc_c, 1);
+  );
+
+  px = cx + cos(ang_curr) * (radius - 4);
+  py = cy + sin(ang_curr) * (radius - 4);
+  set_rgb(245, 247, 250, 1);
+  gfx_line(cx, cy, px, py);
+  gfx_circle(px, py, 1.5, 1, 1);
+);
+function calc_sc_hpf(mode) local(freq, w0, cosw, sinw, alpha, a0, inv_a0) (
+  mode == 0 ? (
+    sc_b0 = 1; sc_b1 = 0; sc_b2 = 0; sc_a1 = 0; sc_a2 = 0;
+  ) : (
+    freq = mode == 1 ? 60 : (mode == 2 ? 100 : 150);
+    w0 = 2 * $pi * freq / srate;
+    cosw = cos(w0); sinw = sin(w0);
+    alpha = sinw / (2 * 0.707);
+    a0 = 1 + alpha; inv_a0 = 1 / a0;
+    sc_b0 = ((1 + cosw) * 0.5) * inv_a0;
+    sc_b1 = -(1 + cosw) * inv_a0;
+    sc_b2 = sc_b0;
+    sc_a1 = (-2 * cosw) * inv_a0;
+    sc_a2 = (1 - alpha) * inv_a0;
+  );
+);
+
+function class_a_xfmr(x, all_mode) local(drive, x2, sat) (
+  drive = all_mode ? 1.32 : 1.08;
+  x = max(-3.0, min(3.0, x * drive));
+  x2 = x * x;
+  sat = x * (27 + x2) / (27 + 9 * x2);
+  sat / drive;
+);
+
+function update_fet76() local(att_norm, rel_norm, att_us, rel_ms) (
+  calc_sc_hpf(slider7);
+
+  t_in_gain = db_to_lin((slider1 - 18) * 0.85);
+  t_out_gain = db_to_lin(slider2 - 24) * (slider9 > 0.5 ? -1 : 1);
+  t_mix = slider6 * 0.01;
+  t_byp = slider10 > 0.5 ? 1 : 0;
+
+  att_norm = (slider3 - 1.0) / 6.0;
+  att_us = 800 * pow(20 / 800, att_norm);
+  att_coef = exp(-1 / max(1, att_us * 0.000001 * srate));
+
+  rel_norm = (slider4 - 1.0) / 6.0;
+  rel_ms = 1100 * pow(50 / 1100, rel_norm);
+  fast_rel_coef = exp(-1 / max(1, rel_ms * 0.001 * srate));
+  slow_rel_coef = exp(-1 / max(1, rel_ms * 3.5 * 0.001 * srate));
+
+  slider5 == 0 ? ( fet_ratio = 4.0;  fet_thresh = -20.0; fet_knee = 4.0;  is_all_mode = 0; ) :
+  slider5 == 1 ? ( fet_ratio = 8.0;  fet_thresh = -17.0; fet_knee = 3.5;  is_all_mode = 0; ) :
+  slider5 == 2 ? ( fet_ratio = 12.0; fet_thresh = -15.0; fet_knee = 3.0;  is_all_mode = 0; ) :
+  slider5 == 3 ? ( fet_ratio = 20.0; fet_thresh = -13.0; fet_knee = 2.0;  is_all_mode = 0; ) :
+                 ( fet_ratio = 26.0; fet_thresh = -18.5; fet_knee = 9.0;  is_all_mode = 1; );
+);
+
+function save_slot(off) local(k) (
+  k = 1;
+  loop(10, mem_ab[off + k] = slider(k); k += 1;);
+);
+
+function swap_slots() local(k, tmp) (
+  k = 1;
+  loop(10,
+    tmp = slider(k); slider(k) = mem_ab[100 + k]; mem_ab[100 + k] = tmp;
+    slider_automate(slider(k)); k += 1;
+  );
+  update_fet76();
+);
+
+mem_ab = 1000;
+sc_lx1 = sc_lx2 = sc_ly1 = sc_ly2 = 0;
+sc_rx1 = sc_rx2 = sc_ry1 = sc_ry2 = 0;
+
+fb_env_l = 0;
+fb_env_r = 0;
+slow_mem_l = 0;
+slow_mem_r = 0;
+
+c_in_gain = db_to_lin((slider1 - 18) * 0.85);
+c_out_gain = db_to_lin(slider2 - 24);
+c_mix = slider6 * 0.01;
+c_byp = slider10 > 0.5 ? 1 : 0;
+
+peak_in = 0;
+peak_out = 0;
+gr_db_curr = 0;
+vu_needle_db = 0;
+
+drag_id = -1;
+last_mouse_cap = 0;
+active_slot = 0;
+
+update_fet76();
+save_slot(0);
+save_slot(100);
+
+@slider
+update_fet76();
+
+@block
+peak_in *= 0.88;
+peak_out *= 0.88;
+gr_db_curr *= 0.86;
+
+@sample
+c_in_gain += (t_in_gain - c_in_gain) * 0.005;
+c_out_gain += (t_out_gain - c_out_gain) * 0.005;
+c_mix += (t_mix - c_mix) * 0.005;
+c_byp += (t_byp - c_byp) * 0.005;
+
+aud_dry_l = spl0;
+aud_dry_r = spl1;
+
+aud_xl = aud_dry_l * c_in_gain;
+aud_xr = aud_dry_r * c_in_gain;
+peak_in = max(peak_in, max(abs(aud_xl), abs(aud_xr)));
+
+aud_scl = sc_b0*aud_xl + sc_b1*sc_lx1 + sc_b2*sc_lx2 - sc_a1*sc_ly1 - sc_a2*sc_ly2 + 0.000000000000000000000001;
+sc_lx2 = sc_lx1; sc_lx1 = aud_xl; sc_ly2 = sc_ly1; sc_ly1 = aud_scl;
+
+aud_scr = sc_b0*aud_xr + sc_b1*sc_rx1 + sc_b2*sc_rx2 - sc_a1*sc_ry1 - sc_a2*sc_ry2 + 0.000000000000000000000001;
+sc_rx2 = sc_rx1; sc_rx1 = aud_xr; sc_ry2 = sc_ry1; sc_ry1 = aud_scr;
+
+aud_fb_l = abs(aud_scl) * db_to_lin(-fb_env_l * 0.72);
+aud_fb_r = abs(aud_scr) * db_to_lin(-fb_env_r * 0.72);
+
+slider8 > 0.5 ? (
+  aud_fb_m = max(aud_fb_l, aud_fb_r);
+  aud_fb_l = aud_fb_m;
+  aud_fb_r = aud_fb_m;
+);
+
+aud_db_l = lin_to_db(aud_fb_l);
+aud_db_r = lin_to_db(aud_fb_r);
+
+aud_slope = (fet_ratio - 1.0) * 1.45;
+aud_ov_l = aud_db_l - fet_thresh;
+aud_tgt_l = aud_ov_l <= -fet_knee*0.5 ? 0 : (aud_ov_l >= fet_knee*0.5 ? aud_ov_l * aud_slope : ((aud_ov_l + fet_knee*0.5)*(aud_ov_l + fet_knee*0.5)/(2*fet_knee)) * aud_slope);
+
+aud_ov_r = aud_db_r - fet_thresh;
+aud_tgt_r = aud_ov_r <= -fet_knee*0.5 ? 0 : (aud_ov_r >= fet_knee*0.5 ? aud_ov_r * aud_slope : ((aud_ov_r + fet_knee*0.5)*(aud_ov_r + fet_knee*0.5)/(2*fet_knee)) * aud_slope);
+
+slow_mem_l = slow_rel_coef * slow_mem_l + (1 - slow_rel_coef) * aud_tgt_l;
+aud_eff_rel_l = fast_rel_coef + (1 - fast_rel_coef) * min(0.65, slow_mem_l * 0.03);
+aud_tgt_l > fb_env_l ? ( fb_env_l = att_coef * fb_env_l + (1 - att_coef) * aud_tgt_l; )
+                       : ( fb_env_l = aud_eff_rel_l * fb_env_l + (1 - aud_eff_rel_l) * aud_tgt_l; );
+
+slow_mem_r = slow_rel_coef * slow_mem_r + (1 - slow_rel_coef) * aud_tgt_r;
+aud_eff_rel_r = fast_rel_coef + (1 - fast_rel_coef) * min(0.65, slow_mem_r * 0.03);
+aud_tgt_r > fb_env_r ? ( fb_env_r = att_coef * fb_env_r + (1 - att_coef) * aud_tgt_r; )
+                       : ( fb_env_r = aud_eff_rel_r * fb_env_r + (1 - aud_eff_rel_r) * aud_tgt_r; );
+
+aud_gr_now = max(fb_env_l, fb_env_r);
+gr_db_curr = max(gr_db_curr, aud_gr_now);
+
+vu_needle_db += (aud_gr_now - vu_needle_db) * 0.0025;
+
+aud_cl = class_a_xfmr(aud_xl * db_to_lin(-fb_env_l), is_all_mode);
+aud_cr = class_a_xfmr(aud_xr * db_to_lin(-fb_env_r), is_all_mode);
+
+aud_wl = (aud_dry_l * (1 - c_mix) + aud_cl * c_mix) * c_out_gain;
+aud_wr = (aud_dry_r * (1 - c_mix) + aud_cr * c_mix) * c_out_gain;
+
+spl0 = aud_wl * (1 - c_byp) + aud_dry_l * c_byp;
+spl1 = aud_wr * (1 - c_byp) + aud_dry_r * c_byp;
+
+peak_out = max(peak_out, max(abs(spl0), abs(spl1)));
+@gfx 980 460
+gfx_clear = 0x15110F;
+gfx_mode = 0;
+
+W = gfx_w;
+H = gfx_h;
+
+set_rgb(15, 17, 21, 1);
+gfx_rect(0, 0, W, H);
+
+mouse_click = (mouse_cap & 1) && !(last_mouse_cap & 1);
+mouse_rclick = (mouse_cap & 2) && !(last_mouse_cap & 2);
+mouse_down = (mouse_cap & 1);
+!(mouse_down) ? ( drag_id = -1; );
+
+// ================= HEADER =================
+set_rgb(18, 21, 28, 1);
+gfx_rect(0, 0, W, 52);
+set_rgb(40, 46, 58, 1);
+gfx_line(0, 52, W, 52);
+
+gfx_setfont(1, "Arial", 19, 'b');
+set_rgb(240, 244, 250, 1);
+gfx_x = 18; gfx_y = 16;
+gfx_drawstr("FET 76 COMPRESSOR - OTHONMIX");
+
+gfx_setfont(2, "Arial", 14, 'b');
+btn_w = 72; btn_h = 30; btn_y = 11;
+bx_byp = W - 18 - btn_w;
+bx_phi = bx_byp - 8 - 60;
+bx_lnk = bx_phi - 8 - 56;
+bx_swp = bx_lnk - 14 - 62;
+bx_sb  = bx_swp - 6 - 68;
+bx_sa  = bx_sb - 6 - 68;
+
+draw_card(bx_sa, btn_y, 68, btn_h, active_slot == 0 ? 36 : 24, active_slot == 0 ? 52 : 29, active_slot == 0 ? 78 : 38);
+set_rgb(220, 228, 240, 1);
+draw_centered_text("SAVE A", bx_sa + 34, btn_y + 15);
+mouse_click && mouse_x >= bx_sa && mouse_x <= bx_sa + 68 && mouse_y >= btn_y && mouse_y <= btn_y + btn_h ? ( save_slot(0); active_slot = 0; );
+
+draw_card(bx_sb, btn_y, 68, btn_h, active_slot == 1 ? 36 : 24, active_slot == 1 ? 52 : 29, active_slot == 1 ? 78 : 38);
+set_rgb(220, 228, 240, 1);
+draw_centered_text("SAVE B", bx_sb + 34, btn_y + 15);
+mouse_click && mouse_x >= bx_sb && mouse_x <= bx_sb + 68 && mouse_y >= btn_y && mouse_y <= btn_y + btn_h ? ( save_slot(100); active_slot = 1; );
+
+draw_card(bx_swp, btn_y, 62, btn_h, 24, 29, 38);
+set_rgb(200, 210, 225, 1);
+draw_centered_text("SWAP", bx_swp + 31, btn_y + 15);
+mouse_click && mouse_x >= bx_swp && mouse_x <= bx_swp + 62 && mouse_y >= btn_y && mouse_y <= btn_y + btn_h ? ( swap_slots(); active_slot = 1 - active_slot; );
+
+lnk_on = slider8 > 0.5;
+draw_card(bx_lnk, btn_y, 56, btn_h, lnk_on ? 14 : 24, lnk_on ? 116 : 29, lnk_on ? 144 : 38);
+set_rgb(245, 247, 250, 1);
+draw_centered_text("LINK", bx_lnk + 28, btn_y + 15);
+mouse_click && mouse_x >= bx_lnk && mouse_x <= bx_lnk + 56 && mouse_y >= btn_y && mouse_y <= btn_y + btn_h ? ( slider8 = 1 - slider8; slider_automate(slider8); );
+
+phi_on = slider9 > 0.5;
+draw_card(bx_phi, btn_y, 60, btn_h, phi_on ? 180 : 24, phi_on ? 110 : 29, phi_on ? 25 : 38);
+set_rgb(245, 247, 250, 1);
+draw_centered_text("PHASE", bx_phi + 30, btn_y + 15);
+mouse_click && mouse_x >= bx_phi && mouse_x <= bx_phi + 60 && mouse_y >= btn_y && mouse_y <= btn_y + btn_h ? ( slider9 = 1 - slider9; slider_automate(slider9); update_fet76(); );
+
+byp_on = slider10 > 0.5;
+draw_card(bx_byp, btn_y, btn_w, btn_h, byp_on ? 195 : 24, byp_on ? 45 : 29, byp_on ? 45 : 38);
+set_rgb(245, 247, 250, 1);
+draw_centered_text("BYPASS", bx_byp + btn_w * 0.5, btn_y + 15);
+mouse_click && mouse_x >= bx_byp && mouse_x <= bx_byp + btn_w && mouse_y >= btn_y && mouse_y <= btn_y + btn_h ? ( slider10 = 1 - slider10; slider_automate(slider10); update_fet76(); );
+
+// ================= MAIN FACEPLATE CARD =================
+top_y = 66;
+card_h = H - top_y - 16;
+left_w = W - 166;
+draw_card(16, top_y, left_w, card_h, 22, 26, 35);
+
+// --- ANALOG VU METER ---
+vu_w = 340; vu_h = 138;
+vu_x = 16 + (left_w - vu_w) * 0.5;
+vu_y = top_y + 16;
+draw_card(vu_x, vu_y, vu_w, vu_h, 232, 216, 182);
+
+piv_x = vu_x + vu_w * 0.5;
+piv_y = vu_y + vu_h + 26;
+r_arc = 132;
+
+set_rgb(45, 38, 30, 1);
+gfx_arc(piv_x, piv_y, r_arc, -$pi * 0.28, $pi * 0.28, 1);
+set_rgb(185, 35, 35, 1);
+gfx_arc(piv_x, piv_y, r_arc - 2, -$pi * 0.28, -$pi * 0.08, 1);
+
+gfx_setfont(3, "Arial", 12, 'b');
+gfx_ti = 0;
+loop(7,
+  db_mark = -20 + gfx_ti * (20 / 6);
+  ang_m = -$pi * 0.26 + (gfx_ti / 6) * ($pi * 0.52);
+  tx_m = piv_x + sin(ang_m) * (r_arc - 14);
+  ty_m = piv_y - cos(ang_m) * (r_arc - 14);
+  gfx_ti <= 2 ? set_rgb(185, 35, 35, 1) : set_rgb(45, 38, 30, 1);
+  sprintf(#svu_m, "%d", floor(db_mark + 0.5));
+  draw_centered_text(#svu_m, tx_m, ty_m);
+  gfx_ti += 1;
+);
+
+set_rgb(60, 50, 40, 1);
+draw_centered_text("GAIN REDUCTION  (VU)", piv_x, vu_y + vu_h - 22);
+
+vu_norm = max(0, min(1, vu_needle_db / 20));
+ang_ndl = $pi * 0.26 - vu_norm * ($pi * 0.52);
+nx_end = piv_x + sin(ang_ndl) * (r_arc + 4);
+ny_end = piv_y - cos(ang_ndl) * (r_arc + 4);
+set_rgb(25, 22, 18, 1);
+gfx_line(piv_x, piv_y, nx_end, ny_end);
+gfx_line(piv_x + 1, piv_y, nx_end + 1, ny_end);
+
+set_rgb(20, 23, 30, 1);
+gfx_rect(vu_x, vu_y + vu_h - 10, vu_w, 10);
+
+// --- 5 RATIO PUSHBUTTONS ---
+rb_y = vu_y + vu_h + 16;
+rb_w = 64; rb_h = 32; rb_gap = 6;
+rb_tot = rb_w * 5 + rb_gap * 4;
+rb_x0 = 16 + (left_w - rb_tot) * 0.5;
+
+gfx_ri = 0;
+loop(5,
+  rbx = rb_x0 + gfx_ri * (rb_w + rb_gap);
+  sel_r = (slider5 == gfx_ri);
+  gfx_ri == 4 ? (
+    draw_card(rbx, rb_y, rb_w, rb_h, sel_r ? 239 : 45, sel_r ? 68 : 28, sel_r ? 68 : 32);
+  ) : (
+    draw_card(rbx, rb_y, rb_w, rb_h, sel_r ? 249 : 34, sel_r ? 115 : 40, sel_r ? 22 : 52);
+  );
+  gfx_setfont(2, "Arial", 14, 'b');
+  sel_r ? set_rgb(15, 17, 21, 1) : set_rgb(220, 228, 240, 1);
+  gfx_ri == 0 ? strcpy(#sr_lbl, "4 : 1") :
+  gfx_ri == 1 ? strcpy(#sr_lbl, "8 : 1") :
+  gfx_ri == 2 ? strcpy(#sr_lbl, "12 : 1") :
+  gfx_ri == 3 ? strcpy(#sr_lbl, "20 : 1") : strcpy(#sr_lbl, "ALL");
+  draw_centered_text(#sr_lbl, rbx + rb_w * 0.5, rb_y + 16);
+
+  mouse_click && mouse_x >= rbx && mouse_x <= rbx + rb_w && mouse_y >= rb_y && mouse_y <= rb_y + rb_h ? (
+    slider5 = gfx_ri; slider_automate(slider5); update_fet76();
+  );
+  gfx_ri += 1;
+);
+// ================= 6 KNOBS ROW =================
+ky = rb_y + 84;
+k_step = left_w / 6;
+
+// 1. INPUT
+k1x = 16 + k_step * 0.5;
+draw_knob(k1x, ky, 25, slider1 / 48, 249, 115, 22, 0);
+gfx_setfont(4, "Arial", 16, 'b'); set_rgb(245, 248, 252, 1);
+sprintf(#v1, "%.1f", slider1); draw_centered_text(#v1, k1x, ky + 38);
+gfx_setfont(3, "Arial", 13, 'b'); set_rgb(160, 170, 185, 1);
+draw_centered_text("INPUT", k1x, ky + 56);
+mouse_click && abs(mouse_x - k1x) <= 29 && abs(mouse_y - ky) <= 29 ? ( drag_id = 1; drag_y0 = mouse_y; drag_v0 = slider1; );
+
+// 2. OUTPUT
+k2x = 16 + k_step * 1.5;
+draw_knob(k2x, ky, 25, slider2 / 48, 34, 197, 94, 0);
+gfx_setfont(4, "Arial", 16, 'b'); set_rgb(245, 248, 252, 1);
+sprintf(#v2, "%.1f", slider2); draw_centered_text(#v2, k2x, ky + 38);
+gfx_setfont(3, "Arial", 13, 'b'); set_rgb(160, 170, 185, 1);
+draw_centered_text("OUTPUT", k2x, ky + 56);
+mouse_click && abs(mouse_x - k2x) <= 29 && abs(mouse_y - ky) <= 29 ? ( drag_id = 2; drag_y0 = mouse_y; drag_v0 = slider2; );
+
+// 3. ATTACK
+k3x = 16 + k_step * 2.5;
+draw_knob(k3x, ky, 21, (slider3 - 1) / 6, 56, 189, 248, 0);
+gfx_setfont(4, "Arial", 15, 'b'); set_rgb(245, 248, 252, 1);
+att_disp = 800 * pow(20 / 800, (slider3 - 1) / 6);
+sprintf(#v3, "%d us", floor(att_disp + 0.5)); draw_centered_text(#v3, k3x, ky + 38);
+gfx_setfont(3, "Arial", 13, 'b'); set_rgb(160, 170, 185, 1);
+draw_centered_text("ATTACK", k3x, ky + 56);
+mouse_click && abs(mouse_x - k3x) <= 25 && abs(mouse_y - ky) <= 25 ? ( drag_id = 3; drag_y0 = mouse_y; drag_v0 = slider3; );
+
+// 4. RELEASE
+k4x = 16 + k_step * 3.5;
+draw_knob(k4x, ky, 21, (slider4 - 1) / 6, 234, 179, 8, 0);
+gfx_setfont(4, "Arial", 15, 'b'); set_rgb(245, 248, 252, 1);
+rel_disp = 1100 * pow(50 / 1100, (slider4 - 1) / 6);
+sprintf(#v4, "%d ms", floor(rel_disp + 0.5)); draw_centered_text(#v4, k4x, ky + 38);
+gfx_setfont(3, "Arial", 13, 'b'); set_rgb(160, 170, 185, 1);
+draw_centered_text("RELEASE", k4x, ky + 56);
+mouse_click && abs(mouse_x - k4x) <= 25 && abs(mouse_y - ky) <= 25 ? ( drag_id = 4; drag_y0 = mouse_y; drag_v0 = slider4; );
+
+// 5. PARALLEL MIX
+k5x = 16 + k_step * 4.5;
+draw_knob(k5x, ky, 21, slider6 / 100, 168, 85, 247, 0);
+gfx_setfont(4, "Arial", 15, 'b'); set_rgb(245, 248, 252, 1);
+sprintf(#v6, "%d%%", slider6); draw_centered_text(#v6, k5x, ky + 38);
+gfx_setfont(3, "Arial", 13, 'b'); set_rgb(160, 170, 185, 1);
+draw_centered_text("MIX", k5x, ky + 56);
+mouse_click && abs(mouse_x - k5x) <= 25 && abs(mouse_y - ky) <= 25 ? ( drag_id = 6; drag_y0 = mouse_y; drag_v0 = slider6; );
+
+// 6. SC HPF
+k6x = 16 + k_step * 5.5;
+draw_card(k6x - 42, ky - 16, 84, 32, slider7 > 0 ? 14 : 34, slider7 > 0 ? 116 : 40, slider7 > 0 ? 144 : 52);
+gfx_setfont(2, "Arial", 14, 'b'); set_rgb(245, 247, 250, 1);
+slider7 == 0 ? strcpy(#shpf, "OFF") : slider7 == 1 ? strcpy(#shpf, "60 Hz") : slider7 == 2 ? strcpy(#shpf, "100 Hz") : strcpy(#shpf, "150 Hz");
+draw_centered_text(#shpf, k6x, ky);
+gfx_setfont(3, "Arial", 13, 'b'); set_rgb(160, 170, 185, 1);
+draw_centered_text("SC HPF", k6x, ky + 56);
+mouse_click && mouse_x >= k6x - 42 && mouse_x <= k6x + 42 && mouse_y >= ky - 16 && mouse_y <= ky + 16 ? (
+  slider7 = (slider7 + 1) % 4; slider_automate(slider7); update_fet76();
+);
+
+// ================= RIGHT: IN / GR / OUT METERS =================
+rx = 16 + left_w + 10; rw = W - rx - 16;
+draw_card(rx, top_y, rw, card_h, 22, 26, 35);
+
+gfx_setfont(3, "Arial", 13, 'b'); set_rgb(180, 190, 205, 1);
+draw_centered_text("IN", rx + rw * 0.22, top_y + 18);
+draw_centered_text("GR", rx + rw * 0.50, top_y + 18);
+draw_centered_text("OUT", rx + rw * 0.78, top_y + 18);
+
+m_y = top_y + 36; m_h = card_h - 68;
+in_db = 20 * log10(max(0.0001, peak_in));
+out_db = 20 * log10(max(0.0001, peak_out));
+ih = max(0, min(1, (in_db + 60) / 60)) * m_h;
+oh = max(0, min(1, (out_db + 60) / 60)) * m_h;
+gh_bar = max(0, min(1, gr_db_curr / 24)) * m_h;
+
+set_rgb(14, 16, 22, 1);
+gfx_rect(rx + rw * 0.22 - 10, m_y, 20, m_h);
+gfx_rect(rx + rw * 0.50 - 10, m_y, 20, m_h);
+gfx_rect(rx + rw * 0.78 - 10, m_y, 20, m_h);
+
+set_rgb(34, 197, 94, 1);
+gfx_rect(rx + rw * 0.22 - 10, m_y + m_h - ih, 20, ih);
+set_rgb(249, 115, 22, 1);
+gfx_rect(rx + rw * 0.50 - 10, m_y, 20, gh_bar);
+set_rgb(56, 189, 248, 1);
+gfx_rect(rx + rw * 0.78 - 10, m_y + m_h - oh, 20, oh);
+
+gfx_setfont(3, "Arial", 13, 'b'); set_rgb(245, 248, 252, 1);
+sprintf(#s_gr_now, "-%.1f dB", gr_db_curr);
+draw_centered_text(#s_gr_now, rx + rw * 0.50, m_y + m_h + 16);
+
+// Drag Handler
+drag_id > 0 ? (
+  dy = (drag_y0 - mouse_y) * 0.008;
+  drag_id == 1 ? ( slider1 = max(0, min(48, drag_v0 + dy * 48)); slider_automate(slider1); ) :
+  drag_id == 2 ? ( slider2 = max(0, min(48, drag_v0 + dy * 48)); slider_automate(slider2); ) :
+  drag_id == 3 ? ( slider3 = max(1, min(7, drag_v0 + dy * 6)); slider_automate(slider3); ) :
+  drag_id == 4 ? ( slider4 = max(1, min(7, drag_v0 + dy * 6)); slider_automate(slider4); ) :
+  drag_id == 6 ? ( slider6 = max(0, min(100, floor(drag_v0 + dy * 100))); slider_automate(slider6); );
+  update_fet76();
+);
+
+last_mouse_cap = mouse_cap;
