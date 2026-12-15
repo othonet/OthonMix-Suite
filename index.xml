@@ -2,75 +2,75 @@
 <index version="1" name="OthonMix Suite" commit="main">
   <category name="OthonMix Suite">
     <reapack name="7-Band EQ [OthonMix]" type="effect" desc="7-Band EQ [OthonMix]">
-      <version name="1.1.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.1.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[EQ Paramétrico 7 Bandas estilo console ao vivo com RTA em tempo real]]></changelog>
-        <source>https://githubusercontent.com7-Band%20EQ%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/7-Band%20EQ%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Analog Fusion [OthonMix]" type="effect" desc="Analog Fusion [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Processador Stereo Analog Coloration (Drive, Violet EQ, HF Comp, Stereo Image, Transformer)]]></changelog>
-        <source>https://githubusercontent.comAnalog%20Fusion%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Analog%20Fusion%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Brickwall Compressor [OthonMix]" type="effect" desc="Brickwall Compressor [OthonMix]">
-      <version name="1.1.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.1.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Brickwall Limiter com 6 estilos e histórico de Gain Reduction]]></changelog>
-        <source>https://githubusercontent.comBrickwall%20Compressor%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Brickwall%20Compressor%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="ChannelStrip 4k [OthonMix]" type="effect" desc="ChannelStrip 4k [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Channel Strip Britânico Série E (Preamp, Filtros, Dynamics e EQ 4 Bandas)]]></changelog>
-        <source>https://githubusercontent.comChannelStrip%204k%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/ChannelStrip%204k%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Drum Shaper [OthonMix]" type="effect" desc="Drum Shaper [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Transient Shaper com modos Kick/Snare/Bus, Mojo e Soft Clip]]></changelog>
-        <source>https://githubusercontent.comDrum%20Shaper%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Drum%20Shaper%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Dynamics Compressor [OthonMix]" type="effect" desc="Dynamics Compressor [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Compressor/Limiter de console com Sidechain Filter e Ext Key]]></changelog>
-        <source>https://githubusercontent.comDynamics%20Compressor%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Dynamics%20Compressor%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Dynamics Gate [OthonMix]" type="effect" desc="Dynamics Gate [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Expander/Gate de console com Sidechain e Hold]]></changelog>
-        <source>https://githubusercontent.comDynamics%20Gate%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Dynamics%20Gate%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="FET Compressor [OthonMix]" type="effect" desc="FET Compressor [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Compressor FET Class-A com modo All-Buttons e VU Analógico]]></changelog>
-        <source>https://githubusercontent.comFET%20Compressor%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/FET%20Compressor%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="GEQ 31-Band [OthonMix]" type="effect" desc="GEQ 31-Band [OthonMix]">
-      <version name="1.2.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.2.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Equalizador Gráfico 31 Bandas ISO com RTA em tempo real]]></changelog>
-        <source>https://githubusercontent.comGEQ%2031-Band%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/GEQ%2031-Band%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Master Limiter [OthonMix]" type="effect" desc="Master Limiter [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Mastering Peak Limiter com Unity Monitor]]></changelog>
-        <source>https://githubusercontent.comMaster%20Limiter%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Master%20Limiter%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Multiband Compressor [OthonMix]" type="effect" desc="Multiband Compressor [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Compressor/Expander Multibanda 4 Bandas com Crossovers arrastáveis e RTA]]></changelog>
-        <source>https://githubusercontent.comMultiband%20Compressor%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Multiband%20Compressor%20%5BOthonMix%5D</source>
       </version>
     </reapack>
     <reapack name="Stereo Imager [OthonMix]" type="effect" desc="Stereo Imager [OthonMix]">
-      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:15:00Z">
+      <version name="1.0.0" author="Othon Felipe (OthonMix)" time="2026-12-15T03:20:00Z">
         <changelog><![CDATA[Processador de Campo Estéreo e Fase com Shuffler e Goniômetro]]></changelog>
-        <source>https://githubusercontent.comStereo%20Imager%20%5BOthonMix%5D</source>
+        <source>https://raw.githubusercontent.com/othonet/OthonMix-Suite/main/Effects/OthonMix%20Suite/Stereo%20Imager%20%5BOthonMix%5D</source>
       </version>
     </reapack>
   </category>
