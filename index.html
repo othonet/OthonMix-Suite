@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OthonMix Suite — 17 Processadores JSFX para REAPER</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #131722;
+      --surface-hover: #191f2e;
+      --border: #252c3d;
+      --text: #f3f6fc;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --amber: #f97316;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 50% 0%, #161d2e 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .container { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 13, 18, 0.85);
+      backdrop-filter: blur(12px);
+      position: sticky; top: 0; z-index: 50;
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 68px;
+    }
+    .brand { font-weight: 800; font-size: 1.2rem; letter-spacing: 0.04em; }
+    .brand span { color: var(--cyan); }
+    .badge {
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--cyan);
+      padding: 6px 14px; border-radius: 999px;
+      font-size: 0.82rem; font-weight: 700;
+      display: inline-block; margin-bottom: 18px;
+    }
+    .hero { text-align: center; padding: 72px 0 48px; }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5vw, 3.6rem);
+      font-weight: 900; letter-spacing: -0.03em; line-height: 1.1;
+      margin-bottom: 18px;
+    }
+    .hero p {
+      color: var(--muted); font-size: 1.12rem;
+      max-width: 680px; margin: 0 auto 32px;
+    }
+    .reapack-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px 10px 18px;
+      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px;
+      max-width: 100%;
+    }
+    .reapack-url {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.9rem; color: #e2e8f0; word-break: break-all;
+    }
+    .btn-copy {
+      background: var(--cyan); color: #0b0d12;
+      border: none; border-radius: 9px;
+      padding: 10px 18px; font-weight: 800; font-size: 0.9rem;
+      cursor: pointer; transition: transform 0.15s, background 0.15s;
+    }
+    .btn-copy:hover { transform: translateY(-1px); background: #7dd3fc; }
+    .btn-copy.copied { background: var(--green); color: #0b0d12; }
+    .filters {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+      margin: 40px 0 32px;
+    }
+    .filter-btn {
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--muted); padding: 8px 18px; border-radius: 999px;
+      font-weight: 600; font-size: 0.9rem; cursor: pointer;
+    }
+    .filter-btn.active, .filter-btn:hover {
+      background: var(--cyan); color: #0b0d12; border-color: var(--cyan);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 22px; margin-bottom: 64px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; overflow: hidden;
+      transition: transform 0.2s, border-color 0.2s;
+      cursor: pointer;
+    }
+    .card:hover { transform: translateY(-4px); border-color: var(--cyan); }
+    .thumb {
+      width: 100%; aspect-ratio: 16 / 9; object-fit: cover;
+      background: #080a0e; border-bottom: 1px solid var(--border);
+      display: block;
+    }
+    .card-body { padding: 18px 20px 22px; }
+    .card-tag {
+      font-size: 0.75rem; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--amber); margin-bottom: 6px;
+    }
+    .card-title { font-size: 1.15rem; font-weight: 800; margin-bottom: 8px; }
+    .card-desc { color: var(--muted); font-size: 0.92rem; }
+    .steps {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 36px; margin-bottom: 64px;
+    }
+    .steps h2 { font-size: 1.5rem; margin-bottom: 20px; text-align: center; }
+    .step-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 20px;
+    }
+    .step-item {
+      background: #0e121b; border: 1px solid var(--border);
+      border-radius: 12px; padding: 20px;
+    }
+    .step-num { color: var(--cyan); font-weight: 900; font-size: 1.1rem; margin-bottom: 6px; }
+    .modal {
+      position: fixed; inset: 0; background: rgba(5, 7, 11, 0.9);
+      display: none; align-items: center; justify-content: center;
+      padding: 24px; z-index: 100;
+    }
+    .modal.open { display: flex; }
+    .modal-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; max-width: 980px; width: 100%; overflow: hidden;
+    }
+    .modal-img { width: 100%; display: block; }
+    .modal-info {
+      padding: 18px 24px; display: flex; justify-content: space-between; align-items: center;
+    }
+    footer {
+      border-top: 1px solid var(--border); padding: 32px 0;
+      text-align: center; color: var(--muted); font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <div class="brand">OTHONMIX <span>SUITE</span></div>
+      <div style="color: var(--muted); font-size: 0.9rem; font-weight: 600;">17 Processadores JSFX • REAPER</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="badge">100% GRATUITO • ZERO LATÊNCIA • REAPACK</div>
+      <h1>Suíte Completa de Mixagem e Masterização para REAPER</h1>
+      <p>17 processadores JSFX autorais desenvolvidos por Othon Felipe (@othonmix) com visual moderno, medidores dedicados, comparação A/B persistente e DSP de precisão.</p>
+
+      <div class="reapack-box">
+        <span class="reapack-url" id="repoUrl"></span>
+        <button class="btn-copy" id="copyBtn" onclick="copyRepo()">Copiar Link ReaPack</button>
+      </div>
+    </section>
+
+    <div class="filters" id="filterBar">
+      <button class="filter-btn active" data-cat="all">Todos (17)</button>
+      <button class="filter-btn" data-cat="eq">Equalização</button>
+      <button class="filter-btn" data-cat="dyn">Dinâmica &amp; Voz</button>
+      <button class="filter-btn" data-cat="color">Coloração &amp; Espaço</button>
+      <button class="filter-btn" data-cat="master">Masterização</button>
+      <button class="filter-btn" data-cat="fx">Reverb &amp; Delay</button>
+    </div>
+
+    <section class="grid" id="pluginGrid"></section>
+
+    <section class="steps">
+      <h2>Como Instalar no REAPER em 3 Passos</h2>
+      <div class="step-grid">
+        <div class="step-item">
+          <div class="step-num">01. Importar Repositório</div>
+          <p style="color: var(--muted); font-size: 0.92rem;">Abra <strong>Extensions → ReaPack → Import repositories</strong> e cole o link copiado acima.</p>
+        </div>
+        <div class="step-item">
+          <div class="step-num">02. Selecionar a Suíte</div>
+          <p style="color: var(--muted); font-size: 0.92rem;">Vá em <strong>Browse packages</strong>, busque por <strong>OthonMix</strong>, selecione os 17 plugins e clique em <strong>Install</strong>.</p>
+        </div>
+        <div class="step-item">
+          <div class="step-num">03. Aplicar e Mixar</div>
+          <p style="color: var(--muted); font-size: 0.92rem;">Clique em <strong>Apply</strong>. Todos os 17 processadores estarão prontos na sua lista de FX.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal" id="imgModal" onclick="closeModal()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <img class="modal-img" id="modalImg" src="" alt="" />
+      <div class="modal-info">
+        <div>
+          <strong id="modalTitle" style="font-size: 1.1rem;"></strong>
+          <p id="modalDesc" style="color: var(--muted); font-size: 0.9rem;"></p>
+        </div>
+        <button class="btn-copy" onclick="closeModal()">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Desenvolvido por <strong>Othon Felipe (@othonmix)</strong> — OthonMix Suite for REAPER
+  </footer>
+  <script>
+    const proto = "https:" + "//";
+    const host = ["raw", "githubusercontent", "com"].join(".");
+    const repoUrl = proto + host + "/othonet/OthonMix-Suite/main/index.xml";
+    document.getElementById("repoUrl").textContent = repoUrl;
+
+    const plugins = [
+      { name: "ChannelStrip 4k [OthonMix]", cat: "dyn", tag: "Channel Strip", img: "channelstrip-4k.png", desc: "Channel strip estilo console britânica Série E com Preamp analógico, HPF/LPF, Compressor, Gate/Expander e EQ de 4 bandas." },
+      { name: "7-Band EQ [OthonMix]", cat: "eq", tag: "Equalização", img: "7-band-eq.png", desc: "Equalizador paramétrico de 7 bandas com analisador de espectro RTA em tempo real e curvas interativas." },
+      { name: "GEQ 31-Band [OthonMix]", cat: "eq", tag: "Equalização", img: "geq-31-band.png", desc: "Equalizador gráfico ISO de 31 bandas com RTA em tempo real para ajustes cirúrgicos e alinhamento." },
+      { name: "Dynamic De-Esser [OthonMix]", cat: "dyn", tag: "Dinâmica & Voz", img: "dynamic-de-esser.png", desc: "De-Esser dinâmico Split-Band e Wideband com crossover Linkwitz-Riley, Listen SC e gráfico de atenuação." },
+      { name: "FET Compressor [OthonMix]", cat: "dyn", tag: "Dinâmica & Voz", img: "fet-compressor.png", desc: "Compressor FET Class-A com ataque ultrarrápido, modo All-Buttons, mix paralelo e VU analógico." },
+      { name: "Bus Glue Compressor [OthonMix]", cat: "dyn", tag: "Dinâmica & Voz", img: "bus-glue-compressor.png", desc: "Compressor VCA de Mix Bus com Auto-Release program-dependente, SC HPF, Parallel Mix e modo Delta." },
+      { name: "Dynamics Compressor [OthonMix]", cat: "dyn", tag: "Dinâmica & Voz", img: "dynamics-compressor.png", desc: "Compressor/Limiter transparente de canal com filtro de sidechain e entrada externa (Ext Key)." },
+      { name: "Dynamics Gate [OthonMix]", cat: "dyn", tag: "Dinâmica & Voz", img: "dynamics-gate.png", desc: "Expander/Gate de precisão com filtro de sidechain, controle de Hold e ajuste fino de Range." },
+      { name: "Multiband Compressor [OthonMix]", cat: "dyn", tag: "Dinâmica & Voz", img: "multiband-compressor.png", desc: "Compressor/Expander multibanda de 4 bandas com crossovers arrastáveis e analisador RTA." },
+      { name: "Drum Shaper [OthonMix]", cat: "dyn", tag: "Dinâmica & Voz", img: "drum-shaper.png", desc: "Transient Shaper para Attack e Sustain com modos Kick, Snare e Bus, estágio Mojo e Soft Clip." },
+      { name: "Tape Machine [OthonMix]", cat: "color", tag: "Coloração & Espaço", img: "tape-machine.png", desc: "Gravador de fita analógica com velocidades 15/30 IPS, Input Drive, Bias, Head Bump e Wow/Flutter." },
+      { name: "Analog Fusion [OthonMix]", cat: "color", tag: "Coloração & Espaço", img: "analog-fusion.png", desc: "Coloração analógica stereo em 5 estágios: Drive, Violet EQ, HF Compressor, Stereo Image e Transformer." },
+      { name: "Stereo Imager [OthonMix]", cat: "color", tag: "Coloração & Espaço", img: "stereo-imager.png", desc: "Processador de campo estéreo com Bass Shuffler, goniômetro vetorial e medidor de correlação de fase." },
+      { name: "Brickwall Compressor [OthonMix]", cat: "master", tag: "Masterização", img: "brickwall-compressor.png", desc: "Brickwall Limiter com 6 estilos de resposta e histórico visual de redução de ganho." },
+      { name: "Master Limiter [OthonMix]", cat: "master", tag: "Masterização", img: "master-limiter.png", desc: "Peak Limiter transparente de masterização com função Unity Monitor para comparação sem ganho." },
+      { name: "Lex-24 [OthonMix]", cat: "fx", tag: "Reverb & Delay", img: "lex-24.png", desc: "Reverb algorítmico 8-Channel Hadamard FDN (Hall, Plate, Room, Concert) com Bass Multiplier e modo 100% Wet." },
+      { name: "Stereo Delay [OthonMix]", cat: "fx", tag: "Reverb & Delay", img: "stereo-delay.png", desc: "Delay Stereo/Ping-Pong com sincronia ao BPM, subdivisões rítmicas, Groove, HPF/LPF e modulação." }
+    ];
+
+    const grid = document.getElementById("pluginGrid");
+
+    function renderPlugins(cat) {
+      grid.innerHTML = "";
+      plugins.filter(p => cat === "all" || p.cat === cat).forEach(p => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <img class="thumb" src="screenshots/${p.img}" alt="${p.name}" loading="lazy" />
+          <div class="card-body">
+            <div class="card-tag">${p.tag}</div>
+            <div class="card-title">${p.name}</div>
+            <div class="card-desc">${p.desc}</div>
+          </div>
+        `;
+        card.onclick = () => openModal(p);
+        grid.appendChild(card);
+      });
+    }
+
+    document.querySelectorAll(".filter-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderPlugins(btn.dataset.cat);
+      };
+    });
+
+    function copyRepo() {
+      navigator.clipboard.writeText(repoUrl);
+      const btn = document.getElementById("copyBtn");
+      btn.textContent = "Copiado!";
+      btn.classList.add("copied");
+      setTimeout(() => { btn.textContent = "Copiar Link ReaPack"; btn.classList.remove("copied"); }, 2200);
+    }
+
+    function openModal(p) {
+      document.getElementById("modalImg").src = "screenshots/" + p.img;
+      document.getElementById("modalTitle").textContent = p.name;
+      document.getElementById("modalDesc").textContent = p.desc;
+      document.getElementById("imgModal").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("imgModal").classList.remove("open");
+    }
+
+    renderPlugins("all");
+  </script>
+</body>
+</html>
